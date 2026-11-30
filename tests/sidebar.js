@@ -2,11 +2,10 @@
 
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
-const path = require('node:path');
-const { EXT, launch, serve, send, html, fixture, test, until } = require('./lib/harness');
+const { launch, serve, send, html, fixture, test, until } = require('./lib/harness');
 
 test('新版侧栏：识别、预览、点选、定位与下载', async t => {
-    const picture = fs.readFileSync(path.join(EXT, 'img/icon.png'));
+    const picture = require('./lib/images').png(480,320);
     const movie = fixture('video.mp4');
     function movieWithTag(tag) {
         const box = Buffer.alloc(12);
@@ -108,6 +107,35 @@ test('新版侧栏：识别、预览、点选、定位与下载', async t => {
         assert.deepEqual(back,video,'returning to Video changed the layout at ' + width);
     }
     t.check('拉宽再收窄时，同一宽度下切换长短列表，预览和多选按钮的位置一致',true);
+    for (const width of [320,460]) {
+        await resizePanel(width,780);
+        for (const kind of ['all','video','audio','other']) {
+            await filter(kind);
+            const sample = '#cards .resource:has(.check)';
+            await wait('!!document.querySelector('+JSON.stringify(sample)+')','selectable '+kind);
+            const cards = () => panel.eval(`[...document.querySelectorAll('${sample}')].map(card=>{
+                const bounds=card.getBoundingClientRect(), title=card.querySelector('h3').getBoundingClientRect();
+                return [bounds.height,title.left-bounds.left,title.top-bounds.top,title.width,title.height];
+            })`);
+            const before = await cards();
+            await panel.eval('$id("multi").click()');
+            assert.deepEqual(await cards(),before,'select mode shifted '+kind+' at '+width);
+            assert.ok(await panel.eval(`[...document.querySelectorAll('${sample}')].every(card=>{
+                const mark=card.querySelector('.select-resource'), r=mark.getBoundingClientRect(), cover=card.querySelector('.thumb').getBoundingClientRect();
+                const head=card.querySelector('.card-body').getBoundingClientRect();
+                return r.width>=24 && r.height>=24 && mark.textContent.includes(card.querySelector('h3').textContent) &&
+                    (cover.width ? r.left>=cover.left && r.left-cover.left<=5 && r.top>=cover.top && r.top-cover.top<=5 :
+                        r.right===head.right && r.top===head.top);
+            })`),'checkbox anchor '+kind+' at '+width);
+            await panel.eval(`document.querySelector('${sample} h3').click()`);
+            assert.ok(await panel.eval('selections.size===1 && !$id("save-selected").disabled'));
+            await panel.eval(`document.querySelector('${sample} .toggle-details').click()`);
+            assert.ok(await panel.eval(`selections.size===1 && !document.querySelector('${sample} .details').hidden`));
+            await panel.eval(`document.querySelector('${sample} .toggle-details').click();$id("multi").click()`);
+        }
+    }
+    t.check('全部、视频、音频与其他分类的勾选框固定在封面角或无封面标题右端；整卡可选，详情独立操作，切换多选不挤动标题',true);
+    await filter('video');
     await resizePanel(290,900);
     const narrow = await panel.eval(`({columns:getComputedStyle(${row('First movie')}.querySelector('.card-body')).gridTemplateColumns, content:document.documentElement.scrollWidth, viewport:document.documentElement.clientWidth})`);
     t.check('窄栏改为上下排列且无横向溢出',narrow.columns.split(' ').length === 1 && narrow.content <= narrow.viewport,narrow);
@@ -133,6 +161,21 @@ test('新版侧栏：识别、预览、点选、定位与下载', async t => {
     await panel.eval(`${row('Second movie')}.querySelector('.download').click()`);
     assert.deepEqual(await browser.download(beforeVariant,10000),smallMovie);
     t.check('切换版本后实际保存的是选中版本的内容',true);
+    await filter('all');
+    await panel.eval('$id("multi").click()');
+    for (const name of ['Second movie','Lake photo','Frame image']) await panel.eval(row(name)+'.querySelector(".check").click()');
+    await panel.eval('document.querySelector("#cards [data-kind=audio] .check").click()');
+    const copied = await panel.eval(`(async () => {
+        const copy = $id('copy-selected'), clipboard = navigator.clipboard;
+        let text;
+        Object.defineProperty(clipboard,'writeText',{configurable:true,value:async value=>{text=value}});
+        try { copy.click(); await Promise.resolve(); return {label:copy.textContent,text}; }
+        finally { delete clipboard.writeText; }
+    })()`);
+    assert.equal(copied.label,await panel.eval('i18n.sideCopyLinks'));
+    assert.deepEqual(copied.text.split('\n').sort(),[site.origin+'/c.mp4',site.origin+'/recording',site.origin+'/photo',embedded.origin+'/frame-photo'].sort());
+    await panel.eval('$id("multi").click()');
+    t.check('多选「复制链接」将所选视频版本、音频和两张图片的资源地址逐行交给剪贴板',true);
     await selectFromPage('#photo');
     await wait(`!document.querySelector('#selection-tools').hidden && !!${row('Lake photo')} && document.querySelector('[data-filter=image]').getAttribute('aria-pressed')==='true'`,'picked photo across filters');
     const beforePhoto = browser.files();

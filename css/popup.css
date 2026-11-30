@@ -6,9 +6,9 @@ a:hover {
   text-decoration: underline;
 }
 body {
-  font-family: arial, sans-serif;
-  font-size: 0.8rem;
+  font: var(--type-body)/1.45 var(--font-ui);
   width: 40rem;
+  max-width: 100vw;
   overflow-x: hidden;
   background: var(--background-color);
   margin: 0;
@@ -17,12 +17,13 @@ body {
   margin-right: 5px;
 }
 .panel {
-  border: 1px solid #ddd0;
-  margin-bottom: 1px;
+  border-bottom: 1px solid var(--line);
 }
 .panel-heading {
-  padding: 5px 5px 5px 5px;
-  background-color: var(--background-color-two);
+  gap: 4px;
+  min-height: 34px;
+  padding: 5px 10px;
+  background-color: var(--card);
   cursor: pointer;
   display: flex;
   flex-direction: row;
@@ -42,7 +43,7 @@ body {
 .icon,
 .favicon,
 .regex {
-  transition: all 0.1s;
+  transition: opacity var(--motion-fast) ease-out;
   width: 1.5rem;
   height: 1.5rem;
   cursor: pointer;
@@ -51,10 +52,10 @@ body {
   display: none;
 }
 .icon:hover {
-  transform: scale(1.2);
+  opacity: .72;
 }
 .icon:active {
-  transform: scale(0.9);
+  opacity: .9;
 }
 .panel-heading .icon {
   padding-left: 2px;
@@ -66,7 +67,8 @@ body {
 .panel-heading .size {
   float: right;
   font-weight: bold;
-  color: #666;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
 }
 .popupBody .panel .group {
   font-weight: bold;
@@ -103,22 +105,19 @@ body {
 }
 button,
 .button2 {
-  padding: 3px 3px 3px 3px;
-  /* font-size: 0.9rem; */
+  padding: 4px 8px;
 }
-.Tabs {
-  display: flex;
-}
+.Tabs {display:flex;gap:4px;padding:6px 8px;border-bottom:1px solid var(--line);background:var(--card)}
 .TabButton {
   text-align: center;
-  border: solid 1px #c7c7c700;
-  color: var(--text2-color);
-  border-radius: 5px 5px 0 0;
+  border: 1px solid transparent;
+  color: var(--muted);
+  background: transparent;
+  border-radius: var(--radius-control);
   cursor: pointer;
-  width: 50%;
-  /* display: flex; */
-  padding: 3px;
-  margin: 1px 2px 0 2px;
+  flex: 1;
+  padding: 4px 6px;
+  margin: 0;
   flex-direction: row;
   align-items: baseline;
   justify-content: center;
@@ -128,11 +127,11 @@ button,
   display: flex;
 }
 .TabButton.Active {
-  background-color: var(--background-color-two);
-  border-bottom-color: transparent;
-  font-weight: bold;
+  background-color: var(--tint);
+  color: var(--accent);
+  font-weight: 650;
 }
-.TabButton.Active div {
+.TabButton.Active .quantity {
   font-weight: bold;
 }
 .DownCheck {
@@ -155,6 +154,8 @@ button,
 }
 #down {
   bottom: 0;
+  border-top: 1px solid var(--line);
+  padding-block: 4px;
   justify-content: space-evenly;
 }
 .more {
@@ -197,7 +198,7 @@ button,
   align-items: center;
 }
 .container {
-  margin-bottom: 30px;
+  margin-bottom: 44px;
 }
 #screenshots {
   max-width: 100%;

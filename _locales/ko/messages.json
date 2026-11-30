@@ -9,7 +9,6 @@
   "folderPick": {"message":"Choose or change folder"},
   "folderGrant": {"message":"Allow writing"},
   "folderReset": {"message":"Use default folder"},
-  "folderSystemHint": {"message":"For a local folder, choose an ordinary folder such as one you created. The browser restricts system folders."},
   "folderReady": {"message":"Can save to $folder$","placeholders":{"folder":{"content":"$1"}}},
   "folderNeedsGrant": {"message":"Allow writing to $folder$ for this session.","placeholders":{"folder":{"content":"$1"}}},
   "folderUnsupported": {"message":"This browser supports the browser download folder."},
@@ -31,17 +30,16 @@
   "batchNew": {"message":"The page has changed. Open its list"},
   "batchSearch": {"message":"Search titles or numbers"},
   "batchClearSearch": {"message":"Clear search"},
-  "batchRange": {"message":"Range (1–20, 25, 30–)"},
-  "batchApply": {"message":"Apply range"},
   "batchFrom": {"message":"From current episode"},
   "batchInvert": {"message":"Invert selection"},
   "batchClear": {"message":"Clear selection"},
   "batchSelectVisible": {"message":"Select all ($count$)","placeholders":{"count":{"content":"$1"}}},
-  "batchBadRange": {"message":"Invalid range “$piece$”. Use numbers from 1 to $max$.","placeholders":{"piece":{"content":"$1"},"max":{"content":"$2"}}},
   "batchEmpty": {"message":"No episodes to show"},
   "batchCurrent": {"message":"Current"},
   "batchVip": {"message":"Member"},
   "batchInvalid": {"message":"Unavailable"},
+  "batchVideoCount": {"message":"동영상 $count$개","placeholders":{"count":{"content":"$1"}}},
+  "batchPartCount": {"message":"파트 $count$개","placeholders":{"count":{"content":"$1"}}},
   "batchExpandParts": {"message":"Show parts"},
   "batchNext": {"message":"Next page"},
   "batchLoadAll": {"message":"Load all"},
@@ -601,6 +599,7 @@
   "sideNoPreview": {
     "message": "No preview"
   },
+  "sideCopyLinks": {"message":"링크 복사"},
   "sideCopyLink": {
     "message": "Copy link"
   },
@@ -609,9 +608,6 @@
   },
   "sideFindMore": {
     "message": "Can't find the media?"
-  },
-  "sideFindHint": {
-    "message": "Rescan keeps your playback position. Reload page starts the page again."
   },
   "playbackTitle": {
     "message": "Playback controls"
@@ -720,9 +716,6 @@
   },
   "settingsEditName": {
     "message": "Edit filename template"
-  },
-  "settingsAutoSave": {
-    "message": "Changes are saved automatically."
   },
   "settingsSaved": {
     "message": "Saved"
@@ -976,17 +969,8 @@
   "noMatch": {
     "message": "일치 없음"
   },
-  "blockResourceTip": {
-    "message": "표시되지 않기를 원하는 리소스를 차단합니다"
-  },
   "regexSuffixTip": {
     "message": "가져온 URL에 확장자를 지정합니다. 비워두면 확장자가 자동으로 잘립니다(많은 파일에는 확장자가 없습니다)"
-  },
-  "regexTip": {
-    "message": "정규식은 리소스를 많이 소모하므로 필요하지 않다면 신중하게 사용하세요"
-  },
-  "copyTip": {
-    "message": "타사 애플리케이션 사용 편의를 위해 복사 버튼으로 클립보드에 기록되는 내용을 사용자 지정합니다"
   },
   "replaceKeywordList": {
     "message": "키워드 치환 목록"
@@ -1002,12 +986,6 @@
   },
   "address": {
     "message": "주소"
-  },
-  "aria2Tip": {
-    "message": "뛰어난 다운로드 도구입니다. 사용법을 확인해보세요"
-  },
-  "m3u8DLTips": {
-    "message": "뛰어난 타사 m3u8/mpd 다운로드 도구입니다. 사용법을 확인해보세요"
   },
   "invoke": {
     "message": "호출"
@@ -1219,17 +1197,8 @@
   "m3u8Url": {
     "message": "m3u8 URL"
   },
-  "nextLevelTip": {
-    "message": "이 M3U8 파일은 여러 개의 M3U8 파일을 중첩하고 있습니다."
-  },
-  "multipleAudiosTip": {
-    "message": "이 M3U8 파일은 여러 개의 오디오를 중첩하고 있습니다"
-  },
   "multipleSubtitles": {
     "message": "다중 자막"
-  },
-  "multipleSubtitlesTip": {
-    "message": "이 M3U8 파일은 여러 개의 자막을 중첩하고 있습니다."
   },
   "possibleKey": {
     "message": "가능한 키를 찾았습니다"

@@ -78,19 +78,24 @@ class FilePreview {
         document.querySelector('#download-selected').addEventListener('click', () => this.downloadSelected());
         // 合并下载
         document.querySelector('#merge-download').addEventListener('click', () => this.mergeDownload());
-        // 点击非视频区域 关闭视频
-        document.querySelectorAll('.preview-container').forEach(container => {
-            container.addEventListener('click', (event) => {
-                if (event.target.closest('video, img')) { return; }
-                this.closePreview()
+        for (const dialog of document.querySelectorAll('dialog.preview-container')) {
+            dialog.setAttribute('aria-label',i18n.preview);
+            dialog.addEventListener('click',event => {
+                if (event.target===dialog || event.target.closest('.close-preview')) dialog.close();
             });
-        });
-        // 按键盘ESC关闭视频
+            dialog.addEventListener('close',() => {
+                const video = dialog.querySelector('video');
+                if (video) {
+                    video.pause();
+                    this.previewHLS?.destroy();
+                    this.previewHLS = null;
+                    video.removeAttribute('src');
+                    video.load();
+                } else dialog.querySelector('img').removeAttribute('src');
+            });
+        }
         document.addEventListener('keydown', (event) => {
-            if (event.key === 'Escape') {
-                this.closePreview();
-                return;
-            }
+            if (document.querySelector('dialog[open]')) return;
             // ctrl + a 全选
             if ((event.ctrlKey || event.metaKey) && event.key === 'a' && event.target.tagName != "INPUT") {
                 this.toggleSelection('all');
@@ -464,7 +469,7 @@ class FilePreview {
         item.html.className = 'file-item';
         item.html.innerHTML = `
             <div class="file-title ${this.showTitle ? "" : "hide"}">${item.title}</div>
-            <div class="file-name">${item.group && G.showGroup ? `[${item.group}] ` : ""}${item.name}</div>
+            <button type="button" class="file-name" aria-pressed="false">${item.group && G.showGroup ? `[${item.group}] ` : ""}${item.name}</button>
             <div class="preview-container">
                 <img src="${item.favIconUrl || 'img/icon.png'}" class="preview-image icon">
             </div>
@@ -472,29 +477,16 @@ class FilePreview {
                 <img src="img/regex.png" class="${item.isRegex ? "" : "hide"}" title="${i18n.regexTitle}" style="width: 23px;">
                 <div class="file-info">${item.ext}</div>
             </div>
-            <div class="actions">
-                <img src="img/copy.png" class="icon copy" title="${i18n.copy}">
-                <img src="img/delete.svg" class="icon delete" title="${i18n.delete}">
-                <img src="img/download.svg" class="icon download" title="${i18n.download}">
-                <img src="img/mqtt.svg" class="icon mqtt ${G.mqttEnable ? "" : "hide"}" title="${i18n.send2MQTT}">
-            </div>`;
+            <div class="actions"></div>`;
         // 添加文件信息
         if (item.size && item.size >= 1024 && !isM3U8(item)) {
             item.html.querySelector('.file-info').textContent += ` / ${byteToSize(item.size)}`;
         }
         item.html.addEventListener('click', (event) => {
-            if (event.target.closest('.icon') || this.isDragging) { return; }
+            if (event.target.closest('.actions,.preview-trigger,.icon') || this.isDragging) { return; }
             item.selected = !item.selected;
             this.updateButtonStatus();
         });
-        // 复制图标
-        item.html.querySelector('.copy').addEventListener('click', async () => { await getClipboardText(item); this.copy(item); });
-        // 删除图标
-        item.html.querySelector('.delete').addEventListener('click', () => this.deleteItem(item));
-        // 下载图标
-        item.html.querySelector('.download').addEventListener('click', async () => { await getClipboardText(item); this.downloadItem(item); });
-        // MQTT图标
-        item.html.querySelector('.mqtt').addEventListener('click', async () => { await getClipboardText(item); this.mqtt(item) });
         // 选中状态 添加对应class
         item._selected = false;
         Object.defineProperty(item, "selected", {
@@ -502,6 +494,7 @@ class FilePreview {
             set(newValue) {
                 item._selected = newValue;
                 item.html.classList.toggle('selected', newValue);
+                item.html.querySelector('.file-name').setAttribute('aria-pressed',String(newValue));
             }
         });
         // 图片预览
@@ -511,57 +504,35 @@ class FilePreview {
                 item.html.querySelector('.file-info').textContent += ` / ${previewImage.naturalWidth}*${previewImage.naturalHeight}`;
             };
             previewImage.src = item.url;
-            // 点击预览图片
-            previewImage.addEventListener('click', (event) => {
-                event.stopPropagation();
+            this.previewTrigger(previewImage,() => {
                 const container = document.querySelector('.image-container');
                 container.querySelector('img').src = item.url;
-                container.classList.remove('hide');
+                container.querySelector('img').alt = item.name;
+                container.showModal();
             });
         }
 
-        // 添加一些图标 和 事件
         const actions = item.html.querySelector('.actions');
-
-        if (isM3U8(item)) {
-            const m3u8 = document.createElement('img');
-            m3u8.src = 'img/parsing.png';
-            m3u8.className = 'icon m3u8';
-            m3u8.title = i18n.parser;
-            m3u8.addEventListener('click', async () => { await getClipboardText(item); this.openM3U8(item) });
-            actions.appendChild(m3u8);
-        }
-
-        // 发送到aria2
-        if (G.enableAria2Rpc) {
-            const aria2 = document.createElement('img');
-            aria2.src = 'img/aria2.png';
-            aria2.className = 'icon aria2';
-            aria2.title = "aria2";
-            aria2.addEventListener('click', async () => { await getClipboardText(item); this.aria2(item); });
-            actions.appendChild(aria2);
-        }
-
-        // 调用第三方工具
-        if (G.invoke) {
-            const invoke = document.createElement('img');
-            invoke.src = 'img/invoke.svg';
-            invoke.className = 'icon invoke';
-            invoke.title = i18n.invoke;
-            invoke.addEventListener('click', async () => { await getClipboardText(item); this.invoke(item); });
-            actions.appendChild(invoke);
-        }
-
-        // 发送到远程或本地地址
-        if (G.send2localManual) {
-            const send = document.createElement('img');
-            send.src = 'img/send.svg';
-            send.className = 'icon send';
-            send.title = i18n.send2local;
-            send.addEventListener('click', async () => { await getClipboardText(item); this.send(item); });
-            actions.appendChild(send);
-        }
-
+        const addAction = (name,label,file,action) => {
+            const button = document.createElement('button'), icon = document.createElement('img');
+            button.type = 'button';
+            button.title = label;
+            button.setAttribute('aria-label',label);
+            icon.className = 'icon '+name;
+            icon.src = 'img/'+file;
+            icon.alt = '';
+            button.append(icon);
+            button.onclick = action;
+            actions.append(button);
+        };
+        addAction('copy',i18n.copy,'copy.png',async () => { await getClipboardText(item); this.copy(item); });
+        addAction('delete',i18n.delete,'delete.svg',() => this.deleteItem(item));
+        addAction('download',i18n.download,'download.svg',async () => { await getClipboardText(item); this.downloadItem(item); });
+        if (G.mqttEnable) addAction('mqtt',i18n.send2MQTT,'mqtt.svg',async () => { await getClipboardText(item); this.mqtt(item); });
+        if (isM3U8(item)) addAction('m3u8',i18n.parser,'parsing.png',async () => { await getClipboardText(item); this.openM3U8(item); });
+        if (G.enableAria2Rpc) addAction('aria2','aria2','aria2.png',async () => { await getClipboardText(item); this.aria2(item); });
+        if (G.invoke) addAction('invoke',i18n.invokeApp,'invoke.svg',async () => { await getClipboardText(item); this.invoke(item); });
+        if (G.send2localManual) addAction('send',i18n.send2local,'send.svg',async () => { await getClipboardText(item); this.send(item); });
         return item.html;
     }
     /**
@@ -700,18 +671,15 @@ class FilePreview {
         setHeaders(this.fileItems, null, this.tab.id);
 
     }
-    /**
-     * 关闭预览视频
-     */
-    closePreview() {
-        document.querySelector('.play-container').classList.add('hide');
-        const video = document.querySelector('#video-player');
-        video.pause();
-        video.src = '';
-        this.previewHLS && this.previewHLS.destroy();
-
-        const imageContainer = document.querySelector('.image-container');
-        imageContainer.classList.add('hide');
+    previewTrigger(media,open) {
+        const trigger = document.createElement('button');
+        trigger.className = 'preview-trigger';
+        trigger.type = 'button';
+        trigger.setAttribute('aria-label',i18n.preview);
+        trigger.setAttribute('aria-haspopup','dialog');
+        media.replaceWith(trigger);
+        trigger.append(media);
+        trigger.onclick = open;
     }
     /**
      * 播放文件
@@ -720,22 +688,26 @@ class FilePreview {
     playItem(item) {
         const video = document.querySelector('#video-player');
         const container = document.querySelector('.play-container');
+        container.showModal();
+        const play = () => video.play().catch(error => {
+            if (container.open && error.name!=='AbortError') this.alert(i18n.sidePreviewUnavailable);
+        });
         if (isM3U8(item)) {
-            this.previewHLS = new Hls({ enableWorker: false });
-            this.previewHLS.loadSource(item.url);
-            this.previewHLS.attachMedia(video);
-            this.previewHLS.on(Hls.Events.ERROR, (event, data) => {
-                this.previewHLS.stopLoad();
-                this.previewHLS.destroy();
+            const hls = this.previewHLS = new Hls({ enableWorker: false });
+            hls.loadSource(item.url);
+            hls.attachMedia(video);
+            hls.on(Hls.Events.ERROR, () => {
+                if (this.previewHLS!==hls) return;
+                hls.stopLoad();
+                hls.destroy();
+                this.previewHLS = null;
             });
-            this.previewHLS.on(Hls.Events.MEDIA_ATTACHED, () => {
-                container.classList.remove('hide');
-                video.play();
+            hls.on(Hls.Events.MEDIA_ATTACHED, () => {
+                if (container.open) play();
             });
         } else {
             video.src = item.url;
-            container.classList.remove('hide');
-            video.play();
+            play();
         }
     }
 
@@ -824,7 +796,7 @@ class FilePreview {
             container.appendChild(item.previewVideo.video);
             // 鼠标悬停事件
             item.html.addEventListener('mouseenter', () => {
-                item.previewVideo.video.play();
+                item.previewVideo.video.play().catch(()=>{});
             });
             item.html.addEventListener('mouseleave', () => {
                 item.previewVideo.video.pause();
@@ -834,10 +806,7 @@ class FilePreview {
         }
         // 点击视频 全屏播放 阻止冒泡 以免选中
         container.querySelectorAll("video, .preview-music").forEach((element) => {
-            element.addEventListener('click', (event) => {
-                event.stopPropagation();
-                this.playItem(item);
-            });
+            this.previewTrigger(element,() => this.playItem(item));
         });
         // 填写时长
         if (item.previewVideo.duration) {

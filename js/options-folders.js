@@ -3,15 +3,21 @@
 (() => {
     const byId = id => document.getElementById(id);
     const status = byId('folder-status'), path = byId('folder-path');
+    let revision = 0;
     async function update() {
+        const token = ++revision;
         const config = await SnagFolders.settings();
         const local = config.mode === 'local', available = typeof showDirectoryPicker === 'function';
+        const allowed = local && await SnagFolders.permission(config.handle);
+        if (token !== revision) return;
+        byId('folder-current').textContent = local ? config.handle?.name || i18n.folderLocal :
+            SnagFolders.displayPath(i18n.folderBrowser,config.relative);
+        byId('folder-open').hidden = local || !chrome.downloads?.showDefaultFolder;
         byId('folder-browser').checked = !local;
         byId('folder-local').checked = local;
         byId('folder-local').disabled = byId('folder-pick').disabled = !available;
         path.disabled = local;
         if (document.activeElement !== path) path.value = config.relative;
-        const allowed = local && await SnagFolders.permission(config.handle);
         byId('folder-authorize').hidden = !local || allowed;
         byId('folder-reset').hidden = !local && !config.relative && !config.handle;
         status.textContent = !available ? i18n.folderUnsupported : local ?
@@ -35,6 +41,7 @@
         await SnagFolders.configure({...await SnagFolders.settings(),mode:'browser'}); await update();
     });
     byId('folder-pick').onclick = action(choose);
+    byId('folder-open').onclick = action(() => chrome.downloads.showDefaultFolder());
     byId('folder-reset').onclick = action(async () => {
         await SnagFolders.configure({mode:'browser',relative:''}); await update();
     });

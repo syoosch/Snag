@@ -1,13 +1,13 @@
 body {
-  background: var(--background-color);
-  font-size: 13px;
-  font-family: "Microsoft YaHei", "Helvetica", "Arial", sans-serif;
+  background: var(--page);
+  color: var(--text);
+  font: var(--type-body)/1.5 var(--font-ui);
   margin: 0;
 }
 
 .wrapper {
   margin: 0 auto;
-  width: 45rem;
+  width: min(45rem, 100%);
 }
 
 .error {
@@ -32,12 +32,10 @@ p {
 
 .optionBox {
   background: var(--optionBox-color);
-  border-radius: 4px;
-  box-shadow:
-    0 1px 2px 0 rgb(60 64 67 / 30%),
-    0 1px 3px 1px rgb(60 64 67 / 15%);
-  padding: 0.75em 1.25em;
-  margin-top: 5px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-panel);
+  padding: clamp(12px, 2vw, 20px);
+  margin-block: 10px;
 }
 
 table {
@@ -97,7 +95,7 @@ input.regex {
   width: 100%;
   height: 100%;
   background-color: var(--switch-off-color);
-  transition: all 0.2s ease-in-out;
+  transition: background-color var(--motion-fast) ease-out;
 }
 
 .switch .switchRoundBtn {
@@ -109,7 +107,7 @@ input.regex {
   width: 18px;
   height: 18px;
   background-color: var(--switch-round-color);
-  transition: all 0.2s ease-in-out;
+  transition: transform var(--motion-fast) var(--ease-out);
 }
 
 .switch .switchInput {
@@ -121,7 +119,7 @@ input.regex {
 }
 
 .switch .switchInput:checked + .switchRound > .switchRoundBtn {
-  left: 29px;
+  transform: translateX(26px);
 }
 
 .switch .switchRadius {
@@ -138,7 +136,7 @@ input.regex {
   align-items: center;
   display: flex;
   min-height: 30px;
-  border-bottom: solid 1px rgba(0, 0, 0, 0.06);
+  border-bottom: solid 1px var(--line);
   flex-wrap: wrap;
   align-items: flex-end;
   align-content: space-around;
@@ -153,7 +151,11 @@ input.regex {
 }
 
 .optionsTitle {
-  margin-top: 20px;
+  margin: 0 0 12px;
+  color: var(--text);
+  font-size: clamp(21px, 3vw, 28px);
+  font-weight: 650;
+  line-height: 1.3;
 }
 
 .RemoveButton {
@@ -176,7 +178,7 @@ button,
 }
 
 .explain {
-  color: #6c6c6c;
+  color: var(--muted);
 }
 
 #typeList,
@@ -210,6 +212,9 @@ button,
 #m3u8_url:hover {
   animation: delayShow 0.5s forwards;
 }
+@media (prefers-reduced-motion:reduce) {
+  #m3u8_url:hover {animation:none;white-space:normal}
+}
 @keyframes delayShow {
   0%,
   99% {
@@ -221,7 +226,7 @@ button,
 }
 
 .block {
-  border-bottom: solid 1px rgba(0, 0, 0, 0.06);
+  border-bottom: solid 1px var(--line);
   padding-bottom: 5px;
   margin-bottom: 5px;
 }
@@ -230,19 +235,23 @@ button,
   border-bottom: 0px;
 }
 
-.wrapper1024 {
+.wrapper1024, .wrapper1080 {
+  box-sizing: border-box;
+  width: min(100%, 1024px);
   margin: 0 auto;
-  width: 1024px;
+  padding: clamp(16px, 4vw, 42px) clamp(12px, 3vw, 32px);
 }
-
-.wrapper1080 {
-  margin: 0 auto;
-  width: 1080px;
-}
+.wrapper1080 { width: min(100%, 1080px); }
+:is(.wrapper1024, .wrapper1080) :is(input, textarea, select, button) { box-sizing: border-box; max-width: 100%; }
+:is(.wrapper1024, .wrapper1080) :is(.flex, .merge, .flex-end, .key) { flex-wrap: wrap; gap: 4px 8px; }
+:is(.wrapper1024, .wrapper1080) .optionBox { min-width: 0; overflow-wrap: anywhere; }
+:is(.wrapper1024, .wrapper1080) :is(.flex, .key) > * { min-width: 0; max-width: 100%; }
+:is(.wrapper1024, .wrapper1080) textarea { resize: vertical; padding: 10px; line-height: 1.5; }
+#json-renderer { overflow: auto; }
 
 textarea {
   font-size: 12px;
-  font-family: "Microsoft YaHei", "Helvetica", "Arial", sans-serif;
+  font-family: ui-monospace, Consolas, monospace;
 }
 
 #textarea {
@@ -277,7 +286,7 @@ textarea {
 }
 
 .keyUrl {
-  width: 1034px;
+  width: 100%;
 }
 
 .fullInput {
@@ -331,18 +340,10 @@ textarea {
   margin-left: 20px;
 }
 
-.not-allowed {
+.not-allowed, .not-allowed:hover, .not-allowed:active {
   cursor: not-allowed;
-  background-color: #ccc;
-  color: #fff;
-}
-
-.not-allowed:hover {
-  background: #ccc;
-}
-
-.not-allowed:active {
-  background: #ccc;
+  background: var(--disabled-bg);
+  color: var(--disabled-fg);
 }
 
 #showM3u8Help {
@@ -456,7 +457,7 @@ textarea {
 .m3u8_wrapper .m3u8DL {
   display: flex;
   margin-top: 5px;
-  width: 23rem;
+  width: min(100%, 23rem);
   align-items: center;
   justify-content: space-around;
   margin: auto;
@@ -628,7 +629,7 @@ a.json-placeholder:hover {
   inset: 0 auto 0 0;
   width: var(--progress);
   background-color: var(--text2-color);
-  transition: width 0.3s ease;
+  transition: width var(--motion-enter) ease-out;
 }
 .progress-bar {
   --progress: 0%;
@@ -666,7 +667,7 @@ a.json-placeholder:hover {
   place-items: center;
   color: var(--background-color);
   clip-path: inset(0 calc(100% - var(--progress)) 0 0);
-  transition: clip-path 0.3s ease;
+  transition: clip-path var(--motion-enter) ease-out;
 }
 .progress-wrapper {
   flex: 1;
@@ -717,11 +718,11 @@ a.json-placeholder:hover {
   align-items: center;
   padding: 4px 6px;
   /* background: var(--background-color-two); */
-  border: 1px solid #6c6c6c;
+  border: 1px solid var(--control-line);
   border-radius: 4px;
   cursor: pointer;
   font-size: 12px;
-  transition: all 0.15s ease-in-out;
+  transition: background-color var(--motion-fast) ease-out;
   color: var(--text-color);
   user-select: none;
   text-align: left;
@@ -738,7 +739,7 @@ a.json-placeholder:hover {
 }
 .media-item.selected {
   --m3u8-progress: 0%;
-  transition: --m3u8-progress 0.3s ease;
+  transition: --m3u8-progress var(--motion-enter) ease-out;
   background: linear-gradient(
     to right,
     rgba(112, 106, 206, 0.25) var(--m3u8-progress),
@@ -782,19 +783,14 @@ a.json-placeholder:hover {
   cursor: pointer;
   flex-shrink: 0; /* 防止被挤压 */
   opacity: 0.6;
-  transition:
-    opacity 0.2s,
-    transform 0.1s;
+  transition: opacity var(--motion-fast) ease-out;
 }
 
 .media-item .icon:hover {
   opacity: 1;
-  transform: scale(1.1);
 }
 
-.media-item .icon:active {
-  transform: scale(0.9);
-}
+.media-item .icon:active { opacity: 1; }
 
 .media-item.error {
   /* 边框 */

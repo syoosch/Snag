@@ -90,32 +90,47 @@ function cardMetadata(group,track,duration,split) {
         size = trackSizeLabel(track,duration);
         if (split || track.pictureOnly) sizeLabel = i18n.sidePictureSize;
     }
+    const sizeBeforeSave = saved && size;
     if (saved) {
         if (saved.ext) { format = saved.ext.toUpperCase(); formatLabel = i18n.sideSavedFormat; }
         if (Number.isFinite(saved.size) && saved.size >= 0) { size = bytes(saved.size); sizeLabel = i18n.sideCardSize; }
         if (saved.codec) { codec = saved.codec; codecLabel = i18n.sideCodec; }
     }
     const kind = group.kind === "other" ? (/^(pdf|docx?|xlsx?|pptx?|od[tpfs]|epub|rtf|txt|csv)$/.test(ext) ? i18n.sideDocument : i18n.sideGenericFile) : i18n(types[group.kind]);
-    return {format:format || "—",formatLabel,size:size || "—",sizeLabel,codec:codec || "—",codecLabel,kind,media};
+    return {format:format || "—",formatLabel,size:size || "—",sizeBeforeSave,sizeLabel,codec:codec || "—",codecLabel,kind,media};
 }
 
 function showFileMetadata(row,track,quality,duration,split,paired) {
     const {group,node} = row, point = group.point;
     const data = cardMetadata(group,track,duration,split);
-    const dimensions = group.kind === "image" && point?.width > 0 && point.height > 0 && point.width + " × " + point.height;
+    const dimensions = track.image?.width && track.image.height && track.image.width + " × " + track.image.height;
     const context = [data.kind,data.media && duration > 0 && secToTime(duration),dimensions];
     node.querySelector(".resource-context").textContent = context.filter(Boolean).join(" · ");
-    node.querySelector(".format-label").textContent = data.formatLabel;
-    node.querySelector(".file-format").textContent = data.format;
-    node.querySelector(".size-label").textContent = data.sizeLabel;
-    node.querySelector(".file-size").textContent = data.size;
+    if (row.imageSummary && filter==="image") {
+        const facts=SidebarImages.facts(track);
+        if (group.originals?.length) facts.push(i18n.imageOriginalAvailable);
+        if (row.imageSummary.textContent!==facts.join(" ")) {
+            row.imageSummary.replaceChildren();
+            for (const fact of facts) {
+                if (row.imageSummary.hasChildNodes()) row.imageSummary.append(" ");
+                row.imageSummary.append(el("span",fact));
+            }
+        }
+    }
+    if (track.image && data.formatLabel!==i18n.sideSavedFormat) { data.format=track.image.format || '—'; data.size=track.image.size ? bytes(track.image.size) : '—'; }
     node.querySelector(".codec-field").hidden = !data.media;
     const options = node.querySelector(".encoding-options"), fixed = node.querySelector(".codec-value");
-    node.querySelector(".codec-label").textContent = options.hidden ? data.codecLabel : i18n.sideCodec;
+    const size = node.querySelector(".file-size");
+    size.dataset.beforeSave = data.sizeBeforeSave || "";
+    size.title = size.firstElementChild.textContent = data.size;
+    for (const [selector,value] of [['.format-label',data.formatLabel],['.file-format',data.format],
+        ['.size-label',data.sizeLabel],['.codec-label',options.hidden ? data.codecLabel : i18n.sideCodec]]) {
+        const field = node.querySelector(selector); field.title = field.textContent = value;
+    }
     if (!options.hidden && !track.codec && track.segments && data.codec !== "—" && data.codecLabel === i18n.sideCodec)
         options.querySelector(".encoding-current").textContent = data.codec;
     fixed.hidden = !options.hidden;
-    fixed.textContent = data.codec;
+    fixed.title = fixed.textContent = data.codec;
     const tier = node.querySelector(".quality-tier"), value = node.querySelector(".quality-value");
     value.textContent = quality || track.label || (group.kind === "video" && SnagPlayer.playbackQuality(point) ? "—" : "");
     value.hidden = !tier.hidden;

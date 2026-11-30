@@ -9,7 +9,6 @@
   "folderPick": {"message":"Choose or change folder"},
   "folderGrant": {"message":"Allow writing"},
   "folderReset": {"message":"Use default folder"},
-  "folderSystemHint": {"message":"For a local folder, choose an ordinary folder such as one you created. The browser restricts system folders."},
   "folderReady": {"message":"Can save to $folder$","placeholders":{"folder":{"content":"$1"}}},
   "folderNeedsGrant": {"message":"Allow writing to $folder$ for this session.","placeholders":{"folder":{"content":"$1"}}},
   "folderUnsupported": {"message":"This browser supports the browser download folder."},
@@ -31,17 +30,16 @@
   "batchNew": {"message":"The page has changed. Open its list"},
   "batchSearch": {"message":"Search titles or numbers"},
   "batchClearSearch": {"message":"Clear search"},
-  "batchRange": {"message":"Range (1–20, 25, 30–)"},
-  "batchApply": {"message":"Apply range"},
   "batchFrom": {"message":"From current episode"},
   "batchInvert": {"message":"Invert selection"},
   "batchClear": {"message":"Clear selection"},
   "batchSelectVisible": {"message":"Select all ($count$)","placeholders":{"count":{"content":"$1"}}},
-  "batchBadRange": {"message":"Invalid range “$piece$”. Use numbers from 1 to $max$.","placeholders":{"piece":{"content":"$1"},"max":{"content":"$2"}}},
   "batchEmpty": {"message":"No episodes to show"},
   "batchCurrent": {"message":"Current"},
   "batchVip": {"message":"Member"},
   "batchInvalid": {"message":"Unavailable"},
+  "batchVideoCount": {"message":"$count$ vídeos","placeholders":{"count":{"content":"$1"}}},
+  "batchPartCount": {"message":"$count$ partes","placeholders":{"count":{"content":"$1"}}},
   "batchExpandParts": {"message":"Show parts"},
   "batchNext": {"message":"Next page"},
   "batchLoadAll": {"message":"Load all"},
@@ -601,6 +599,7 @@
   "sideNoPreview": {
     "message": "No preview"
   },
+  "sideCopyLinks": {"message":"Copiar enlaces"},
   "sideCopyLink": {
     "message": "Copy link"
   },
@@ -609,9 +608,6 @@
   },
   "sideFindMore": {
     "message": "Can't find the media?"
-  },
-  "sideFindHint": {
-    "message": "Rescan keeps your playback position. Reload page starts the page again."
   },
   "playbackTitle": {
     "message": "Playback controls"
@@ -720,9 +716,6 @@
   },
   "settingsEditName": {
     "message": "Edit filename template"
-  },
-  "settingsAutoSave": {
-    "message": "Changes are saved automatically."
   },
   "settingsSaved": {
     "message": "Saved"
@@ -976,17 +969,8 @@
   "noMatch": {
     "message": "No igual"
   },
-  "blockResourceTip": {
-    "message": "Bloquea los recursos que no quieres que aparezcan"
-  },
   "regexSuffixTip": {
     "message": "Asignar un sufijo a la URL obtenida. Puede dejarse vacío, y el sufijo se truncará automáticamente (muchos archivos no tienen sufijo)"
-  },
-  "regexTip": {
-    "message": "Las expresiones regulares consumen muchos recursos, úselas con cuidado si no es necesario"
-  },
-  "copyTip": {
-    "message": "Para facilitar el uso de aplicaciones de terceros, personalice el contenido escrito en el portapapeles mediante el botón Copiar"
   },
   "replaceKeywordList": {
     "message": "Sustituir la lista de palabras clave"
@@ -1002,12 +986,6 @@
   },
   "address": {
     "message": "Dirección"
-  },
-  "aria2Tip": {
-    "message": "Una excelente herramienta de descarga, vea cómo usarla, en"
-  },
-  "m3u8DLTips": {
-    "message": "Una excelente herramienta de descarga de m3u8 y mpd de terceros, vea cómo usarla, en"
   },
   "invoke": {
     "message": "Invocar"
@@ -1219,17 +1197,8 @@
   "m3u8Url": {
     "message": "URL m3u8"
   },
-  "nextLevelTip": {
-    "message": "Este archivo M3U8 anida varios archivos M3U8."
-  },
-  "multipleAudiosTip": {
-    "message": "Este archivo M3U8 anida múltiples audios"
-  },
   "multipleSubtitles": {
     "message": "Múltiples subtítulos"
-  },
-  "multipleSubtitlesTip": {
-    "message": "Este archivo M3U8 anida múltiples subtítulos."
   },
   "possibleKey": {
     "message": "Posibles claves encontradas"

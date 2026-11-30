@@ -102,19 +102,27 @@ test('播放控制与常用设置', async t => {
     const section = () => settings.eval("document.querySelector('.settings-pane > .active').id");
     assert.ok(await until(() => settings.eval("!document.querySelector('#saveAs').disabled && document.querySelector('#saveAs').checked && document.querySelector('#reverse').checked")));
     t.check('设置首页显示用户原有的常用开关',await section() === 'general');
+    assert.equal(await settings.eval("document.getElementById('setting-feedback').textContent"),'');
+    assert.ok(await settings.eval("document.querySelector('#general h2').textContent===i18n.settingsSaveFiles && !document.querySelector('#settings-advanced').open && !document.querySelector('#folder-change').open"));
+    assert.ok(await settings.eval("document.querySelector('#general label:has(#saveAs)').getBoundingClientRect().height>0 && !document.querySelector('#TitleName').checkVisibility()"));
     await settings.eval("document.querySelector('label:has(#saveAs)').click()");
     assert.ok(await until(() => browser.sw.eval("chrome.storage.sync.get('saveAs').then(x=>x.saveAs===false)")));
     assert.ok(await settings.eval("document.querySelector('#setting-feedback').textContent===chrome.i18n.getMessage('settingsSaved')"));
-    await settings.eval("document.querySelector('a[href=\"#downFileName\"]').click()");
+    await settings.eval("document.querySelector('details:has(> label #TitleName) > summary').click();document.querySelector('a[href=\"#downFileName\"]').click()");
     assert.ok(await until(async () => await section() === 'anchorReplaceTags'));
+    assert.ok(await settings.eval("document.querySelector('#settings-advanced').open && document.querySelector('.settings-nav [aria-current=page]').hash==='#anchorReplaceTags'"));
     await settings.eval("history.back()");
     assert.ok(await until(async () => await section() === 'general'));
     await settings.send('Page.reload');
     assert.ok(await until(() => settings.eval("!document.querySelector('#saveAs').disabled && !document.querySelector('#saveAs').checked")));
     t.check('从常用项跳到模板后能返回，修改保存位置会持久保存',true);
+    await settings.eval("location.hash='#folder-path'");
+    assert.ok(await until(() => settings.eval("document.querySelector('#folder-change').open && document.activeElement.id==='folder-path'")));
     await settings.send('Emulation.setDeviceMetricsOverride',{width:320,height:720,deviceScaleFactor:1,mobile:false});
     assert.ok(await settings.eval("document.querySelector('#settings-jump').offsetWidth>0"));
     const routes = await settings.eval("Array.from(document.querySelector('#settings-jump').options,o=>o.value)");
+    assert.ok(await settings.eval("Array.from(document.querySelectorAll('#settings-jump optgroup'),g=>g.label).includes(i18n.settingsAdvanced+' · '+i18n.settingsExternal)"));
+    assert.ok(await settings.eval("document.querySelector('#anchorScriptSettings h1').textContent===i18n.deepSearch && document.querySelector('#anchorScriptSettings #deepSearch')!==null"));
     for (const route of routes) {
         await settings.eval("(()=>{const s=document.querySelector('#settings-jump');s.value=" + JSON.stringify(route) + ";s.dispatchEvent(new Event('change'))})()");
         assert.ok(await until(async () => '#' + await section() === route),route);

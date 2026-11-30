@@ -1,15 +1,61 @@
 {
+  "imageUsedCapture": {
+    "message": "已使用抓取版本"
+  },
+  "imageOriginalAvailable": {
+    "message": "可尝试原图"
+  },
+  "imageSort": {
+    "message": "图片排序"
+  },
+  "imagePageOrder": {
+    "message": "网页顺序"
+  },
+  "imagePixelsFirst": {
+    "message": "尺寸优先"
+  },
+  "imageBytesFirst": {
+    "message": "体积优先"
+  },
+  "imageAnySize": {
+    "message": "不限尺寸"
+  },
+  "imageAnyFormat": {
+    "message": "全部格式"
+  },
+  "imageList": {
+    "message": "列表"
+  },
+  "imageGrid": {
+    "message": "网格"
+  },
+  "imageSmall": {
+    "message": "图标与小图"
+  },
+  "imageOnlySmall": {
+    "message": "这页只抓到了图标和小图。展开下方列表即可查看或保存。"
+  },
+  "imageNoMatch": {
+    "message": "没有符合当前筛选条件的图片。"
+  },
+  "imageViewOriginal": {
+    "message": "查看原图"
+  },
+  "imagePageFolder": {
+    "message": "按网页标题建子文件夹"
+  },
   "batchEnded": {"message":"已结束"},
   "batchOtherPage": {"message":"当前网页没有选集目录，返回资源列表"},
   "batchOtherType": {"message":"其他类型的收藏"},
   "folderDefault": {"message":"默认保存位置"},
   "folderBrowser": {"message":"浏览器下载目录"},
+  "folderOpenDownloads": {"message":"打开浏览器下载目录"},
+  "folderChange": {"message":"更改保存位置"},
   "folderRelative": {"message":"相对子文件夹（可选）"},
   "folderLocal": {"message":"自定义电脑文件夹"},
   "folderPick": {"message":"选择 / 更换文件夹"},
   "folderGrant": {"message":"授权写入"},
   "folderReset": {"message":"恢复默认"},
-  "folderSystemHint": {"message":"选择电脑文件夹时，可以使用自己新建的文件夹。浏览器会限制部分系统目录。"},
   "folderReady": {"message":"已授权，可保存到「$folder$」","placeholders":{"folder":{"content":"$1"}}},
   "folderNeedsGrant": {"message":"当前需要授权才能写入「$folder$」。","placeholders":{"folder":{"content":"$1"}}},
   "folderUnsupported": {"message":"当前浏览器可使用默认下载目录和相对子文件夹。"},
@@ -31,17 +77,16 @@
   "batchNew": {"message":"页面已切换，载入新列表"},
   "batchSearch": {"message":"搜索标题或序号"},
   "batchClearSearch": {"message":"清除搜索"},
-  "batchRange": {"message":"范围，如 1-20, 25, 30-"},
-  "batchApply": {"message":"选中范围"},
   "batchFrom": {"message":"从当前集往后"},
   "batchInvert": {"message":"反选"},
   "batchClear": {"message":"清空已选"},
   "batchSelectVisible": {"message":"全选可见项（$count$）","placeholders":{"count":{"content":"$1"}}},
-  "batchBadRange": {"message":"范围「$piece$」无效，请使用 1 到 $max$ 之间的序号。","placeholders":{"piece":{"content":"$1"},"max":{"content":"$2"}}},
   "batchEmpty": {"message":"没有符合条件的剧集"},
   "batchCurrent": {"message":"当前"},
   "batchVip": {"message":"会员"},
   "batchInvalid": {"message":"已失效"},
+  "batchVideoCount": {"message":"共 $count$ 个视频","placeholders":{"count":{"content":"$1"}}},
+  "batchPartCount": {"message":"$count$ 个分 P","placeholders":{"count":{"content":"$1"}}},
   "batchExpandParts": {"message":"展开分P"},
   "batchNext": {"message":"加载下一页"},
   "batchLoadAll": {"message":"全部加载"},
@@ -601,6 +646,7 @@
   "sideNoPreview": {
     "message": "暂无预览"
   },
+  "sideCopyLinks": {"message":"复制链接"},
   "sideCopyLink": {
     "message": "复制链接"
   },
@@ -609,9 +655,6 @@
   },
   "sideFindMore": {
     "message": "没找到想要的内容？"
-  },
-  "sideFindHint": {
-    "message": "「重新扫描」会保留播放进度。「刷新网页」会让网页重新加载。"
   },
   "playbackTitle": {
     "message": "播放控制"
@@ -670,6 +713,8 @@
   "settingsGeneral": {
     "message": "常用设置"
   },
+  "settingsExternal": { "message": "外部工具" },
+  "settingsAppearanceOther": { "message": "外观与行为" },
   "settingsCapture": {
     "message": "抓取规则"
   },
@@ -713,16 +758,13 @@
     "message": "保存文件"
   },
   "settingsAskWhere": {
-    "message": "每次下载前选择保存位置"
+    "message": "下载单个文件前询问保存位置"
   },
   "settingsUseNames": {
     "message": "使用自定义文件名"
   },
   "settingsEditName": {
     "message": "编辑文件名模板"
-  },
-  "settingsAutoSave": {
-    "message": "更改会自动保存。"
   },
   "settingsSaved": {
     "message": "已保存"
@@ -976,17 +1018,8 @@
   "noMatch": {
     "message": "不匹配"
   },
-  "blockResourceTip": {
-    "message": "屏蔽不想出现的资源"
-  },
   "regexSuffixTip": {
     "message": "为获取到的URL指定一个后缀名, 可留空，会自动截取后缀名(很多文件并不存在后缀名)"
-  },
-  "regexTip": {
-    "message": "正则表达式占用资源较高, 非必要谨慎使用"
-  },
-  "copyTip": {
-    "message": "为方便使用第三方应用，自定义复制按钮写入剪贴板的内容。"
   },
   "replaceKeywordList": {
     "message": "替换关键词列表"
@@ -1002,12 +1035,6 @@
   },
   "address": {
     "message": "地址"
-  },
-  "aria2Tip": {
-    "message": "非常优秀的下载工具 使用方法查看"
-  },
-  "m3u8DLTips": {
-    "message": "非常优秀的m3u8 mpd第三方下载工具 使用方法查看"
   },
   "invoke": {
     "message": "调用"
@@ -1219,17 +1246,8 @@
   "m3u8Url": {
     "message": "m3u8地址"
   },
-  "nextLevelTip": {
-    "message": "该m3u8文件中嵌套多个m3u8文件"
-  },
-  "multipleAudiosTip": {
-    "message": "该m3u8文件中嵌套多个音频"
-  },
   "multipleSubtitles": {
     "message": "多个字幕"
-  },
-  "multipleSubtitlesTip": {
-    "message": "该m3u8文件中嵌套多个字幕"
   },
   "possibleKey": {
     "message": "寻找到疑似密钥"

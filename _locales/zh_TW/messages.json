@@ -9,7 +9,6 @@
   "folderPick": {"message":"Choose or change folder"},
   "folderGrant": {"message":"Allow writing"},
   "folderReset": {"message":"Use default folder"},
-  "folderSystemHint": {"message":"For a local folder, choose an ordinary folder such as one you created. The browser restricts system folders."},
   "folderReady": {"message":"Can save to $folder$","placeholders":{"folder":{"content":"$1"}}},
   "folderNeedsGrant": {"message":"Allow writing to $folder$ for this session.","placeholders":{"folder":{"content":"$1"}}},
   "folderUnsupported": {"message":"This browser supports the browser download folder."},
@@ -31,17 +30,16 @@
   "batchNew": {"message":"The page has changed. Open its list"},
   "batchSearch": {"message":"Search titles or numbers"},
   "batchClearSearch": {"message":"Clear search"},
-  "batchRange": {"message":"Range (1–20, 25, 30–)"},
-  "batchApply": {"message":"Apply range"},
   "batchFrom": {"message":"From current episode"},
   "batchInvert": {"message":"Invert selection"},
   "batchClear": {"message":"Clear selection"},
   "batchSelectVisible": {"message":"Select all ($count$)","placeholders":{"count":{"content":"$1"}}},
-  "batchBadRange": {"message":"Invalid range “$piece$”. Use numbers from 1 to $max$.","placeholders":{"piece":{"content":"$1"},"max":{"content":"$2"}}},
   "batchEmpty": {"message":"No episodes to show"},
   "batchCurrent": {"message":"Current"},
   "batchVip": {"message":"Member"},
   "batchInvalid": {"message":"Unavailable"},
+  "batchVideoCount": {"message":"共 $count$ 部影片","placeholders":{"count":{"content":"$1"}}},
+  "batchPartCount": {"message":"$count$ 個分 P","placeholders":{"count":{"content":"$1"}}},
   "batchExpandParts": {"message":"Show parts"},
   "batchNext": {"message":"Next page"},
   "batchLoadAll": {"message":"Load all"},
@@ -601,6 +599,7 @@
   "sideNoPreview": {
     "message": "暫無預覽"
   },
+  "sideCopyLinks": {"message":"複製連結"},
   "sideCopyLink": {
     "message": "複製連結"
   },
@@ -609,9 +608,6 @@
   },
   "sideFindMore": {
     "message": "找不到想要的內容？"
-  },
-  "sideFindHint": {
-    "message": "「重新掃描」會保留播放進度。「重新載入網頁」會讓網頁重新載入。"
   },
   "playbackTitle": {
     "message": "播放控制"
@@ -720,9 +716,6 @@
   },
   "settingsEditName": {
     "message": "編輯檔名範本"
-  },
-  "settingsAutoSave": {
-    "message": "變更會自動儲存。"
   },
   "settingsSaved": {
     "message": "已儲存"
@@ -976,17 +969,8 @@
   "noMatch": {
     "message": "不匹配"
   },
-  "blockResourceTip": {
-    "message": "封鎖不想出現的資源"
-  },
   "regexSuffixTip": {
     "message": "為取得到的URL指定一個後綴名, 可留空，會自動截取後綴名(很多檔案並不存在後綴名)"
-  },
-  "regexTip": {
-    "message": "正規表示式佔用資源較高, 非必要謹慎使用"
-  },
-  "copyTip": {
-    "message": "為方便使用第三方應用，自訂複製按鈕寫入剪貼簿的內容。"
   },
   "replaceKeywordList": {
     "message": "替換關鍵字清單"
@@ -1002,12 +986,6 @@
   },
   "address": {
     "message": "地址"
-  },
-  "aria2Tip": {
-    "message": "非常優秀的下載工具 使用方法檢視"
-  },
-  "m3u8DLTips": {
-    "message": "非常優秀的m3u8 mpd第三方下載工具 使用方法查看"
   },
   "invoke": {
     "message": "呼叫"
@@ -1219,17 +1197,8 @@
   "m3u8Url": {
     "message": "m3u8位址"
   },
-  "nextLevelTip": {
-    "message": "該m3u8檔中嵌套多個m3u8檔"
-  },
-  "multipleAudiosTip": {
-    "message": "該m3u8檔中嵌套多個音訊"
-  },
   "multipleSubtitles": {
     "message": "多個字幕"
-  },
-  "multipleSubtitlesTip": {
-    "message": "該m3u8檔中嵌套多個字幕"
   },
   "possibleKey": {
     "message": "尋找到疑似金鑰"

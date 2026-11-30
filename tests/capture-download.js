@@ -48,9 +48,100 @@ test('本地网页抓取与保存', async (t) => {
     await page.eval(`localStorage.setItem('CatCatchCatch_selector','title');
         window.beforeCaptureToString = Function.prototype.toString;
         window.beforeCaptureHTML = Object.getOwnPropertyDescriptor(Element.prototype,'innerHTML').set`);
-    await browser.sw.eval(`chrome.scripting.executeScript({target:{tabId:${tabId}},world:"MAIN",files:["catch-script/i18n.js","catch-script/catch.js"]})`);
+    await browser.sw.eval(`chrome.scripting.executeScript({target:{tabId:${tabId}},world:"MAIN",files:["catch-script/i18n.js","catch-script/panel.js","catch-script/catch.js"]})`);
     assert.ok(await page.eval("localStorage.getItem('snagCapture_selector') === 'title' && window.beforeCaptureToString === Function.prototype.toString && window.beforeCaptureHTML === Object.getOwnPropertyDescriptor(Element.prototype,'innerHTML').set"));
     t.check('缓存捕获沿用旧设置，网页自带的文本和 HTML 行为保持正常',true);
+    const sidebar = await browser.open(browser.url('sidebar.html?tabId='+tabId));
+    assert.ok(await until(()=>sidebar.eval('typeof tabId==="number" && !loading && !$id("help").hidden')));
+    await sidebar.eval("$id('help').open=true");
+    assert.deepEqual(await sidebar.eval("Array.from($id('help').querySelectorAll('button'),b=>b.dataset.script)"),['search.js','catch.js']);
+    assert.equal(await sidebar.eval("$id('help').querySelector('p,small')===null"),true);
+    await sidebar.eval("document.querySelector('[data-script=\"catch.js\"]').click()");
+    assert.ok(await until(()=>page.eval('window.beforeCaptureToString===undefined && !!window.SnagI18n')));
+    await page.send('Page.bringToFront');
+    const controls = () => browser.sw.eval(`chrome.scripting.executeScript({target:{tabId:${tabId}},func:()=>{
+        const shadow = Array.from(document.documentElement.children,e=>chrome.dom.openOrClosedShadowRoot(e)).find(r=>r?.getElementById("SnagCapture"));
+        if (!shadow) return [];
+        return ["autoDown","ffmpeg"].map(id=>{
+            const input=shadow.getElementById(id), rect=input.getBoundingClientRect(), label=input.parentElement.getBoundingClientRect();
+            return {visible:label.left>=0 && label.right<=innerWidth && label.bottom<=innerHeight && label.height>0 && label.height<48,
+                text:input.parentElement.textContent,x:rect.x+rect.width/2,y:rect.y+rect.height/2};
+        });
+    }}).then(([frame])=>frame.result)`);
+    for (const width of [320,1100]) {
+        await page.send('Emulation.setDeviceMetricsOverride',{width,height:680,deviceScaleFactor:1,mobile:false});
+        const fields = await controls();
+        assert.equal(fields.length,2);
+        assert.ok(fields.every(f=>f.visible),'Capture controls fit at '+width+'px: '+JSON.stringify(fields));
+        assert.ok(fields[1].text.includes('FFmpeg'));
+    }
+    for (const {x,y} of await controls()) await page.click(x,y);
+    assert.ok(await page.eval('["autoDown","ffmpeg"].every(k=>localStorage.getItem("snagCapture_"+k)==="checked")'));
+    t.check('从侧栏开启缓存捕捉后，原网页浮窗在窄宽窗口均可见，两个复选框可直接点击生效',true);
+    const captureState = () => browser.sw.eval(`chrome.scripting.executeScript({target:{tabId:${tabId}},func:()=>{
+        const root=Array.from(document.documentElement.children,n=>chrome.dom.openOrClosedShadowRoot(n)).find(r=>r?.getElementById("SnagCapture"));
+        const panel=root.getElementById('SnagCapture'), toggle=panel.querySelector('.panel-toggle'), box=panel.getBoundingClientRect();
+        const expanded=toggle.getAttribute('aria-expanded')==='true', width=document.documentElement.clientWidth, height=document.documentElement.clientHeight;
+        const buttons=expanded ? [toggle,...panel.querySelectorAll('#download,#clean,#hide,#close')] : [toggle];
+        const points={}, reachable=buttons.every(button=>{
+            const r=button.getBoundingClientRect(), x=r.left+r.width/2, y=r.top+r.height/2;
+            points[button.id || 'toggle']=[x,y];
+            return r.width>0 && r.height>0 && button.contains(root.elementFromPoint(x,y));
+        });
+        return {expanded,hidden:root.getElementById('snag').hidden,focused:root.activeElement===toggle,points,reachable,
+            left:box.left,top:box.top,right:width-box.right,bottom:height-box.bottom,width,height};
+    }}).then(([result])=>result.result)`);
+    await page.click(...(await captureState()).points.hide);
+    const folded = await captureState();
+    assert.ok(!folded.expanded && folded.hidden && folded.focused);
+    await page.send('Input.dispatchKeyEvent',{type:'keyDown',key:' ',code:'Space',text:' ',windowsVirtualKeyCode:32});
+    await page.send('Input.dispatchKeyEvent',{type:'keyUp',key:' ',code:'Space',windowsVirtualKeyCode:32});
+    const opened = await captureState();
+    assert.ok(opened.expanded && !opened.hidden && opened.focused);
+    t.check('收起网页浮窗后焦点留在 Snag 按钮，可用空格重新展开',true);
+    async function dragTo(right,bottom) {
+        const state = await captureState(), [x,y] = state.points.toggle;
+        await page.send('Input.dispatchMouseEvent',{type:'mouseMoved',x,y});
+        await page.send('Input.dispatchMouseEvent',{type:'mousePressed',x,y,button:'left',buttons:1,clickCount:1});
+        const target = {x:right ? state.width-1 : 1,y:bottom ? state.height-1 : 1};
+        await page.send('Input.dispatchMouseEvent',{type:'mouseMoved',x:x+(right ? 5 : -5),y:y+(bottom ? 5 : -5),button:'left',buttons:1});
+        await page.send('Input.dispatchMouseEvent',{type:'mouseMoved',...target,button:'left',buttons:1});
+        await page.send('Input.dispatchMouseEvent',{type:'mouseReleased',...target,button:'left',buttons:0,clickCount:1});
+        const after = await captureState();
+        assert.equal(after.expanded,state.expanded,'drag must not activate the toggle');
+        assert.ok(Math.abs(right ? after.right : after.left)<=1 && Math.abs(bottom ? after.bottom : after.top)<=1,JSON.stringify(after));
+        return after;
+    }
+    function inView(state) {
+        assert.ok(state.reachable && Math.min(state.left,state.top,state.right,state.bottom)>=-1,JSON.stringify(state));
+    }
+    for (const [right,bottom] of [[true,true],[true,false],[false,true],[false,false]]) {
+        await page.click(...(await captureState()).points.hide);
+        const closed = await dragTo(right,bottom);
+        inView(closed);
+        await page.click(...closed.points.toggle);
+        const expanded = await captureState();
+        assert.ok(expanded.expanded && expanded.points.close && expanded.points.hide);
+        inView(expanded);
+        inView(await dragTo(!right,!bottom));
+    }
+    await page.send('Emulation.setDeviceMetricsOverride',{width:320,height:600,mobile:false,deviceScaleFactor:1});
+    inView(await captureState());
+    t.check('收起和展开时均可拖到四角，重新展开或缩小视口后面板及隐藏、关闭等按钮可直接点击',true);
+    for (const [file,selector] of [['recorder.js','#snagRecorderContent'],['webrtc.js','#snagWebRTC'],['recorder2.js','#snagRecorder2']]) {
+        await browser.sw.eval(`(async()=>{const file=${JSON.stringify(file)}, script=G.scriptList.get(file);
+            await chrome.scripting.executeScript({target:{tabId:${tabId}},world:script.world,files:[...script.file,'catch-script/'+file]});
+        })()`);
+        const geometry = await browser.sw.eval(`chrome.scripting.executeScript({target:{tabId:${tabId}},args:[${JSON.stringify(selector)}],func:selector=>{
+            const root=Array.from(document.documentElement.children,n=>chrome.dom.openOrClosedShadowRoot(n)).find(r=>r?.querySelector(selector));
+            const button=root.querySelector('.panel-toggle,#snagRecorderStart'), rect=button.getBoundingClientRect();
+            const crop=root.querySelector('#snagRecorderinnerCropArea'), video=document.querySelector('video');
+            return {native:button.matches('button'),reachable:rect.left>=0 && rect.right<=innerWidth && rect.height>=24,
+                fitsVideo:!crop || Math.abs(crop.offsetHeight-video.clientHeight)<=1 && Math.abs(crop.offsetWidth-video.clientWidth)<=1};
+        }}).then(([frame])=>frame.result)`);
+        assert.deepEqual(geometry,{native:true,reachable:true,fitsVideo:true},file);
+    }
+    t.check('三种录制浮窗使用可聚焦的按钮，录屏框的实际裁切尺寸与样片一致',true);
     const dash = await browser.open(browser.url('mpd.html?url=' + encodeURIComponent(site.origin + '/tracks.mpd')));
     assert.ok(await until(() => dash.eval("document.querySelector('#mpdAudioLists')?.options.length === 2")));
     const links = await dash.eval(`[...document.querySelector('#mpdAudioLists').options].map(option => {

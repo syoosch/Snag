@@ -10,6 +10,7 @@ const selections = new Set(), choices = new Map(), downloads = new Map(), outcom
 const fixedTab = Number(new URLSearchParams(location.search).get("tabId")) || null;
 let tabId, windowId, generation = 0, connectionId = 0, tabQuery = 0;
 let filter = "video", picked = null, picking = false, multi = false, limit = 45;
+let imageGrid = true;
 let directPick = null;
 let enabled = true, blocked = false, loading = true, availableTab = false;
 let groups = [], visible = [], renderTimer;
@@ -38,6 +39,7 @@ function addRecord(record) {
     if ((records.get(key)?.getTime || 0) <= (record.getTime || 0)) records.set(key, record);
 }
 function choice(group) {
+    if (group.kind === "image") return group.tracks[0];
     const tracks = group.tracks.filter(track => track.kind === group.kind);
     const pinned = choices.get(group.key), current = resourceAddress(group.point?.current);
     const exact = tracks.find(track => track.key === pinned) || tracks.find(track => track.key === group.info?.playingKey) ||
@@ -81,6 +83,7 @@ function title(group, record, fileName = record.name) {
     if (group.point?.ad) return i18n.sideAdvertisement;
     if (group.info?.title) return group.info.title;
     if (group.point?.title) return group.point.title;
+    if (group.imageTitle) return group.imageTitle;
     if (group.biliId) return i18n(types[group.kind]) + " · " + group.biliId;
     const pageTitle = record.title?.trim();
     if (group.kind === "video" && group.point?.kind === "video" && pageTitle && pageTitle !== "NULL" &&
@@ -91,7 +94,7 @@ function title(group, record, fileName = record.name) {
 function stopPicker() {
     if (!picking) return;
     picking = false;
-    for (const frame of frames.values()) frame.port.postMessage({ type:"pick", active:false });
+    for (const frame of frames.values()) { frame.inlineData=null; frame.port.postMessage({ type:"pick", active:false }); }
 }
 function selectFilter(kind) {
     stopPicker();
@@ -469,7 +472,7 @@ function connectFrame(frame, epoch, canInject = true) {
         frames.delete(frame.frameId);
         if (canInject && !state.ready && disconnected) {
             // Tabs that were already open during installation have no content script yet.
-            chrome.scripting.executeScript({ target:{ tabId:targetTab, frameIds:[frame.frameId] }, files:["js/bili-route.js","js/sidebar-bili.js","js/media-formats.js","js/sidebar-player.js","js/sidebar-page.js"] })
+            chrome.scripting.executeScript({ target:{ tabId:targetTab, frameIds:[frame.frameId] }, files:["js/bili-route.js","js/sidebar-bili.js","js/media-formats.js","js/sidebar-player.js","js/image-sources.js","js/page-images.js","js/sidebar-page.js"] })
                 .then(() => connectFrame(frame,epoch,false)).catch(() => {});
         }
         if (picked?.serial === state.serial) { picked = null; say(i18n.sideGone); }
@@ -487,6 +490,7 @@ function connectFrame(frame, epoch, canInject = true) {
             const priorMedia = new Map(state.items.filter(item => choices.has(item.key)).map(item => [item.id,item]));
             state.items = message.list.map(item => ({ ...item, key:"element:" + state.serial + ":" + item.id,
                 serial:state.serial, frameId:frame.frameId, documentId:frame.documentId }));
+            SidebarImages.observe(state);
             for (const item of state.items) {
                 const prior = priorMedia.get(item.id);
                 if (!prior) continue;
@@ -505,7 +509,7 @@ function connectFrame(frame, epoch, canInject = true) {
                 say(i18n.sideGone);
             }
             const first = !state.ready;
-            if (first && picking) port.postMessage({ type:"pick", active:true });
+            if (first && picking) port.postMessage({ type:"pick", active:true,kind:filter });
             state.ready = true;
             if (first && frame.frameId === 0 && videoRoute && enabled) {
                 autoScanVideo(targetTab,state,epoch).catch(() => {});
@@ -527,12 +531,24 @@ function connectFrame(frame, epoch, canInject = true) {
             Promise.resolve(state.qualityScan).then(() => {
                 if (epoch === generation && frames.get(0) === state) return scanVideo(targetTab,state,epoch);
             }).catch(() => {});
+        } else if (message.type==='pickedImageData' && picking) {
+            if (message.first) state.inlineData={id:message.id,chunks:[]};
+            if (state.inlineData?.id===message.id) state.inlineData.chunks.push(message.chunk);
+        } else if (message.type==='imageUnavailable' && picking) {
+            stopPicker(); say(i18n.sidePreviewUnavailable); render();
         } else if (message.type === "picked" && picking) {
             const item = state.items.find(entry => entry.id === message.id);
             if (!item) return;
+            const inlineUrl=state.inlineData?.id===item.id && state.inlineData.chunks.join('');
             stopPicker();
             picked = item;
             directPick = null;
+            if (message.file && item.role==='inline' && inlineUrl && !excludedCaptureUrl(inlineUrl)) {
+                const request=directPick={key:item.key,url:item.current};
+                chrome.runtime.sendMessage({Message:'sidebarDirectFile',tabId,...message.file,name:item.title || i18n.sideImages,kind:'image',inline:true}).then(record=>{
+                    if (directPick===request && record) { request.record={...record,url:inlineUrl}; scheduleRender(); }
+                }).catch(()=>{});
+            }
             filter = item.kind;
             selections.clear();
             multi = false;
@@ -584,6 +600,10 @@ async function refreshTab(id, nextUrl) {
     transfers.clear();
     for (const row of rows.values()) removeRow(row);
     rows.clear();
+    if ($id('batch-confirm').open) $id('batch-confirm').close();
+    imageDimensions([]);
+    SidebarImages.reset();
+    $id("small-images").open = false;
     tabId = G.tabId = id;
     if (!$id("playback-view").hidden) loadPlayback();
     picking = multi = blocked = availableTab = false;
@@ -638,6 +658,12 @@ const thumbs = new IntersectionObserver(entries => {
         const { preview, medium } = box.dataset;
         if (!preview) continue;
         const image = el(medium);
+        if (box.imageGroup) {
+            image.alt=''; image.decoding='async'; image.referrerPolicy='no-referrer';
+            box.append(image);
+            box.stopImage=imagePreview(image,box.imageGroup,false,values=>{ if (!values) { image.remove(); box.classList.add('placeholder'); } });
+            continue;
+        }
         if (medium === "video") {
             image.muted = true;
             image.preload = "metadata";
@@ -654,7 +680,7 @@ const thumbs = new IntersectionObserver(entries => {
 
 function thumbnail(box, group, record) {
     let preview = "", medium = "img";
-    if (group.kind === "image") preview = record.url;
+    if (group.kind === "image") preview = record.inline ? group.point.key : record.url;
     else if (group.kind === "video" || group.kind === "audio") {
         const poster = group.info?.poster || group.point?.poster || "";
         if (/^(https?:\/\/|data:image\/jpeg;base64,)/i.test(poster)) preview = poster;
@@ -665,7 +691,9 @@ function thumbnail(box, group, record) {
             medium = "video";
         }
     }
+    box.imageGroup=group.kind==='image' ? group : null;
     if (box.dataset.preview === preview && box.dataset.medium === medium) return;
+    box.stopImage?.(); box.stopImage=null;
     thumbs.unobserve(box);
     box.replaceChildren(el("span",group.rawSegment ? i18n.sideSegment : group.kind === "video" ? i18n.sideNoPreview : i18n(types[group.kind])));
     box.classList.toggle("placeholder", !preview);
@@ -693,6 +721,7 @@ function showDetails(row) {
     const pane = row.node.querySelector(".details");
     pane.hidden = false;
     row.detailPoint = group.point?.key;
+    row.detailOriginals = group.originals?.join('\n');
     row.node.querySelector(".toggle-details").setAttribute("aria-expanded","true");
     if (group.playerOnly || choice(group).segments) {
         const point = group.point, frame = frames.get(point.frameId);
@@ -709,16 +738,32 @@ function showDetails(row) {
     }
     const track = choice(group), record = track.record;
     row.detailUrl = record.url;
+    const link=record.inline ? null : el('a',record.url);
+    if (link) { link.target='_blank'; link.rel='noreferrer'; link.href=record.url; }
     if (group.kind === "image") {
-        const img = el("img"); img.alt = title(group, record); img.src = record.url; pane.append(img);
+        const img = el("img",null,"image-preview"), info=el('p',SidebarImages.facts(track).join(' · '),'detail-info');
+        img.alt = title(group,record); img.referrerPolicy='no-referrer';
+        pane.append(img,info);
+        const preview=original=>imagePreview(img,group,original,(values,url)=>{
+            if (!values) { info.textContent=i18n.sidePreviewUnavailable; return; }
+            const m=url===record.url ? track.image : {};
+            if (link) { link.href=url; link.textContent=url; }
+            info.textContent=[original && group.originals?.length && !group.originals.includes(url) && i18n.imageUsedCapture,
+                values.width+' × '+values.height,values.type?.startsWith('image/') ? SnagFormat.extension({type:values.type}).toUpperCase() : m.format,
+                (values.size || m.size) && bytes(values.size || m.size)].filter(Boolean).join(' · ');
+        });
+        row.stopPreview=preview(false);
+        if (group.originals?.length) {
+            const original=el('button',i18n.imageViewOriginal,'image-original');
+            original.onclick=()=>{ row.stopPreview(); row.stopPreview=preview(true); };
+            pane.append(original);
+        }
     } else if (["video","audio"].includes(group.kind)) row.stopPreview = detailPreview(pane,group,track);
-    pane.append(el("div",fileDetailText(group,track),"detail-info"));
-    const link = el("a",record.url);
-    link.target = "_blank"; link.rel = "noreferrer"; link.href = record.url;
-    pane.append(link);
+    if (group.kind!=='image') pane.append(el("div",fileDetailText(group,track),"detail-info"));
+    if (link) pane.append(link);
     const actions = el("div",null,"detail-actions");
     const copy = el("button",i18n.sideCopyLink);
-    copy.onclick = () => copyTracks([track]);
+    copy.onclick = () => copyTracks([link && link.href!==record.url ? {...track,record:{...record,url:link.href}} : track]);
     actions.append(copy);
     if (!G.disableInternalDownloader && record.requestId && group.kind !== "video" && group.kind !== "audio") {
         const retry = el("button",i18n.downloadWithRequestHeader);
@@ -737,7 +782,7 @@ function createRow(group) {
     const node = $id(group.playerOnly ? "player-template" : "card-template").content.firstElementChild.cloneNode(true);
     const row = { node, group };
     for (const text of node.querySelectorAll("[data-i18n]")) text.textContent = i18n(text.dataset.i18n);
-    node.querySelector(".toggle-details").textContent = i18n.sideDetails;
+    node.querySelector(".toggle-details").title = i18n.sideDetails;
     node.querySelector(".toggle-details").onclick = () => node.querySelector(".details").hidden ? showDetails(row) : stopDetail(row);
     node.querySelector(".locate").onclick = async () => {
         const point = row.group.point;
@@ -747,6 +792,21 @@ function createRow(group) {
         if (frames.get(point.frameId) === frame) frame.port.postMessage({ type:"locate", id:point.id });
     };
     if (group.playerOnly) return row;
+    if (group.kind==='image') {
+        row.imageSummary=el('p',null,'image-summary');
+        node.querySelector('.caption').append(row.imageSummary);
+        const thumb=node.querySelector('.thumb');
+        thumb.removeAttribute('aria-hidden'); thumb.setAttribute('role','button'); thumb.tabIndex=0;
+        thumb.setAttribute('aria-label',i18n.sideDetails);
+        const activate=()=>multi ? node.querySelector('.check').click() : node.querySelector('.toggle-details').click();
+        thumb.onclick=activate;
+        thumb.onkeydown=e=>{ if (e.key==='Enter' || e.key===' ') { e.preventDefault(); activate(); } };
+    }
+    if (group.kind === 'video' || group.kind === 'audio')
+        node.querySelector('.resource-tools').append(node.querySelector('.download-state'));
+    node.onclick = event => {
+        if (multi && !event.target.closest('button,label,input,select,a,details,.details,[role="button"]')) node.querySelector('.check').click();
+    };
     attachDownloadModes(row);
     node.querySelector(".download").onclick = () => downloadGroup(row.group).catch(error => say(error.message));
     node.querySelector(".check").onchange = event => {
@@ -770,7 +830,8 @@ function updateRow(row, group) {
     node.dataset.kind = group.kind;
     const locate = node.querySelector(".locate");
     locate.disabled = !point;
-    locate.textContent = point ? i18n.sideLocate : i18n.sideNoLocation;
+    locate.title = point ? i18n.sideLocate : i18n.sideNoLocation;
+    locate.lastElementChild.textContent = locate.title;
     const decoded = group.kind === "video" && SnagPlayer.playbackQuality(point);
     const liveTrack = decoded && group.info?.playingKey && group.tracks.find(t => t.key === group.info.playingKey);
     const liveQuality = liveTrack && fileQuality(group,liveTrack);
@@ -788,17 +849,19 @@ function updateRow(row, group) {
         return;
     }
     const track = choice(group), record = track.record;
-    node.querySelector("h3").textContent = title(group,record);
+    const heading = node.querySelector("h3");
+    heading.textContent = title(group,record);
+    if (group.kind === "image") heading.title = heading.textContent;
     node.querySelector(".check").checked = selections.has(group.key);
     node.querySelector(".select-resource").hidden = !multi;
-    node.querySelector(".select-resource span").textContent = i18n.sideSelect;
+    node.querySelector(".select-resource span").textContent = i18n.sideSelect+' · '+heading.textContent;
     const split = group.kind === "video" && (track.separate || group.biliId && !track.episodeCid);
     const paired = split && group.tracks.some(item => item.kind === "audio");
     const quality = fileQuality(group,track);
     const duration = group.info?.duration || point?.duration || track.duration;
     playback.hidden = !playing || playing === quality;
     const selector = node.querySelector(".quality");
-    const variants = group.tracks.filter(item => item.kind === group.kind);
+    const variants = group.kind === "image" ? [track] : group.tracks.filter(item => item.kind === group.kind);
     const versions = displayTiers(row,variants,track,duration);
     selector.hidden = versions.length < 2;
     if (!selector.hidden) {
@@ -814,7 +877,7 @@ function updateRow(row, group) {
     if (video) downloadLabel = quality ? i18n("sideDownloadAt",quality) : i18n.mediaDownloadVideo;
     if (split && !paired) downloadLabel = i18n.mediaFindAudio;
     if (group.rawSegment) downloadLabel = i18n.sideSaveSegment;
-    button.textContent = job && activeJob(job) ? progressLabel(job) : downloadLabel;
+    button.title = button.textContent = downloadLabel;
     const modes = node.querySelector(".download-modes");
     const outcome = outcomes.get(track.key);
     const changing = !!tierRequests.get(group.key)?.pending;
@@ -825,27 +888,34 @@ function updateRow(row, group) {
         row.job = job;
         row.outcome = outcome;
         const status = node.querySelector(".download-state");
-        status.textContent = outcome?.text || "";
-        if (job) jobActions(status,job,!activeJob(job),job.mode !== mainDownloadMode(group,track),
+        status.dataset.state = job?.state || (outcome?.text === i18n.sideInterrupted ? 'failed' : '');
+        if (job) jobActions(status,job,job.mode !== mainDownloadMode(group,track),
             () => startMedia(row.group,job.mode,job));
-        else if (outcome?.tabId || outcome?.fileId != null) {
-            const follow = el("button",outcome.tabId ? i18n.sideProgress : i18n.sideShowFile,"text-btn");
-            follow.onclick = () => {
-                if (outcome.fileId != null) chrome.downloads.show(outcome.fileId);
-                else chrome.tabs.update(outcome.tabId,{ active:true }).catch(() => { outcomes.delete(track.key); scheduleRender(); });
-            };
-            status.append(" ",follow);
+        else {
+            delete status.dataset.activeJob; status.replaceChildren();
+            if (outcome) {
+                const message = el('span',outcome.text,'job-message');
+                message.title = outcome.text; status.append(message);
+            }
+            if (outcome?.tabId || outcome?.fileId != null) {
+                const follow = jobButton(status,outcome.tabId ? i18n.sideProgress : i18n.sideShowFile,outcome.tabId ? 'info' : 'folder');
+                follow.onclick = () => {
+                    if (outcome.fileId != null) chrome.downloads.show(outcome.fileId);
+                    else chrome.tabs.update(outcome.tabId,{ active:true }).catch(() => { outcomes.delete(track.key); scheduleRender(); });
+                };
+            }
         }
     }
     thumbnail(node.querySelector(".thumb"),group,record);
     if (!node.querySelector(".details").hidden) {
-        if (row.activeTrack !== track.key || row.detailPoint !== point?.key || row.detailUrl !== record.url) showDetails(row);
+        if (row.activeTrack !== track.key || row.detailPoint !== point?.key || row.detailUrl !== record.url || row.detailOriginals!==group.originals?.join('\n')) showDetails(row);
         else if (isM3U8(record) || isMPD(record)) node.querySelector(".detail-info").textContent = fileDetailText(group,track);
     }
     row.activeTrack = track.key;
 }
 function removeRow(row) {
-    thumbs.unobserve(row.node.querySelector(".thumb"));
+    const box=row.node.querySelector(".thumb");
+    thumbs.unobserve(box); box.stopImage?.();
     stopDetail(row);
     row.node.remove();
 }
@@ -853,7 +923,7 @@ function removeRow(row) {
 function resolvePickedFile() {
     if (!picked || !enabled || blocked || groups.some(group => group.point?.key === picked.key)) return;
     const item = frames.get(picked.frameId)?.items.find(item => item.key === picked.key);
-    if (!item?.loaded || !/^https?:\/\//i.test(item.current)) return;
+    if (!item?.loaded || !/^https?:\/\//i.test(item.current) && !directPick?.record?.inline) return;
     if (directPick?.key === item.key && directPick.url === item.current) {
         if (directPick.record) {
             const kind = item.kind === "other" ? resourceKind(directPick.record) : item.kind;
@@ -877,25 +947,42 @@ function render() {
     groups = blocked ? [] : sidebarGroups(files, frames, picked?.key, currentVideo, videoRoute, [...publicTracks,...videoSources],streams);
     if (!enabled) groups = groups.filter(group => !group.playerOnly);
     resolvePickedFile();
+    groups = SidebarImages.catalog(groups,frames,picked?.key);
     const pickedGroup = picked && (groups.find(group => group.point?.key === picked.key && group.kind === picked.kind) ||
         groups.find(group => group.point?.key === picked.key));
     if (pickedGroup) filter = pickedGroup.kind;
     const hasPlayer = groups.some(g => g.kind === "video" && g.point?.loaded && !g.point.ad && !g.playerOnly);
     const secondary = group => hasPlayer && !group.point && group.kind === "video" && group.tracks.every(({record}) =>
         record.fromSrcdoc || (srcdocFrames.has(record.frameId) && (!record.documentId || srcdocFrames.get(record.frameId) === record.documentId)));
-    const totals = { all:groups.filter(g=>!g.rawSegment).length, video:0, image:0, audio:0, other:0 };
-    for (const group of groups) if (!group.rawSegment && !secondary(group)) totals[group.kind]++;
+    const folded = group => group.noise && group !== pickedGroup;
+    const totals = { all:groups.filter(g=>!g.rawSegment && !folded(g)).length, video:0, image:0, audio:0, other:0 };
+    for (const group of groups) if (!group.rawSegment && !folded(group) && !secondary(group)) totals[group.kind]++;
     for (const [type,button] of filterButtons) {
-        button.textContent = i18n(types[type]) + " " + totals[type];
+        button.lastElementChild.textContent = totals[type];
         button.setAttribute("aria-pressed", String(filter === type));
     }
     visible = groups.filter(group => picked ? group.point?.key === picked.key && group.kind === filter :
         filter === "all" || (group.kind === filter && !secondary(group)));
     if (G.reverse) visible.reverse();
+    const imageView = filter==='image', smallImages=$id('small-images');
+    $id('image-tools').hidden = !imageView || !!picked;
+    $id('image-layout').textContent = imageGrid ? i18n.imageList : i18n.imageGrid;
+    for (const box of [$id('cards'),$id('small-image-cards')]) {
+        box.classList.toggle('image-view',imageView);
+        box.classList.toggle('image-grid',imageView && imageGrid);
+    }
+    const sizeRequested=imageView && !picked && ($id('image-min').value!=='0' || $id('image-sort').value==='pixels');
+    const format=$id('image-format').value;
+    imageDimensions(sizeRequested ? visible.filter(g=>!format || !g.tracks[0].image.format || g.tracks[0].image.format===format) : []);
+    if (imageView && !picked) visible = visible.filter(SidebarImages.matches);
+    const small = visible.filter(folded);
+    smallImages.hidden = !small.length;
+    smallImages.querySelector('summary').textContent = i18n.imageSmall+' ('+small.length+')';
+    visible = visible.filter(g=>!folded(g) || smallImages.open);
     const raw = visible.filter(group => group.rawSegment);
-    const regular = visible.filter(group => !group.rawSegment);
+    const regular = visible.filter(group => !group.rawSegment && !folded(group));
     const playerOrder = group => group.kind === "video" && group.point?.loaded ? (group.point.playing ? 2 : 1) : 0;
-    regular.sort((a,b) => playerOrder(b) - playerOrder(a));
+    regular.sort(imageView ? SidebarImages.compare : (a,b) => playerOrder(b) - playerOrder(a));
     const canSelect = visible.some(group => group.tracks.length);
     if (multi && !canSelect) { multi = false; selections.clear(); }
     const segments = $id("segments");
@@ -903,11 +990,12 @@ function render() {
     segments.querySelector("summary").textContent = i18n.sideSegments + " (" + raw.length + ")";
     const listed = regular.slice(0,limit);
     const fragments = segments.open ? raw.slice(0,limit) : [];
-    const keep = new Set([...listed,...fragments].map(group => group.key));
+    const smallRows = smallImages.open ? small.sort(SidebarImages.compare).slice(0,limit) : [];
+    const keep = new Set([...listed,...fragments,...smallRows].map(group => group.key));
     for (const [key,row] of rows) {
         if (!keep.has(key)) { removeRow(row); rows.delete(key); }
     }
-    for (const [parent,entries] of [[$id("cards"),listed],[$id("segment-cards"),fragments]]) {
+    for (const [parent,entries] of [[$id("cards"),listed],[$id("segment-cards"),fragments],[$id("small-image-cards"),smallRows]]) {
         entries.forEach((group,index) => {
             const row = rows.get(group.key) || createRow(group);
             rows.set(group.key,row);
@@ -915,7 +1003,7 @@ function render() {
             if (parent.children[index] !== row.node) parent.insertBefore(row.node,parent.children[index] || null);
         });
     }
-    $id("load-more").hidden = regular.length <= limit && (!segments.open || raw.length <= limit);
+    $id("load-more").hidden = regular.length <= limit && (!segments.open || raw.length <= limit) && (!smallImages.open || small.length<=limit);
     $id("selection-tools").hidden = !picked;
     $id("multi").hidden = !!picked || !canSelect;
     $id("multi").textContent = multi ? i18n.sideDone : i18n.sideMulti;
@@ -930,17 +1018,22 @@ function render() {
     empty.hidden = visible.length > 0 && !blocked;
     empty.textContent = loading ? i18n.loadingData : blocked ? i18n.isBlockedSite :
         !availableTab ? i18n.sideUnavailable : !enabled ? i18n.sidePaused :
-        picked ? i18n.sideWaiting : i18n.sideEmpty;
+        picked ? i18n.sideWaiting : small.length ? i18n.imageOnlySmall : imageView && groups.some(g=>g.kind==='image') ? i18n.imageNoMatch : i18n.sideEmpty;
     $id("help").hidden = !availableTab || blocked || !enabled || G.version < (G.isFirefox ? 128 : 102);
     updateBatch();
     renderOtherJobs();
 }
+function selectableGroups() {
+    return visible.filter(group=>group.tracks.length && !group.noise && (group.kind!=='image' || rows.has(group.key)) &&
+        (!group.rawSegment || $id("segments").open));
+}
 function updateBatch() {
-    const selectable = visible.filter(group => group.tracks.length && (!group.rawSegment || $id("segments").open));
-    const selected = selectable.filter(group => selections.has(group.key));
+    const selectable = selectableGroups();
+    const selected = visible.filter(group => selections.has(group.key));
     $id("batch").hidden = !multi;
-    $id("select-all").checked = !!selectable.length && selected.length === selectable.length;
-    $id("select-all").indeterminate = selected.length > 0 && selected.length < selectable.length;
+    $id("select-all").checked = !!selectable.length && selectable.every(group=>selections.has(group.key));
+    $id("select-all").indeterminate = selected.length > 0 && !$id("select-all").checked;
+    $id("image-folder-option").hidden = !(filter==='image' || selected.length && selected.every(g=>g.kind==='image'));
     $id("select-all").disabled = !selectable.length;
     $id("copy-selected").disabled = $id("save-selected").disabled = !selected.length || selected.some(group => tierRequests.get(group.key)?.pending);
     if (selected.some(group => choice(group)?.segments)) $id("copy-selected").disabled = true;
@@ -967,11 +1060,21 @@ async function copyTracks(tracks) {
 async function downloadGroup(group,destination) {
     if (!destination) return withDestination(false,null,target => downloadGroup(group,target));
     const track = choice(group);
+    if (track.record.inline) {
+        if (!destination.ticket) return downloadTrack(track,destination);
+        const target=await SnagFolders.resolve(destination), blob=await (await fetch(track.record.url)).blob();
+        const name=downloadData(track).downFileName;
+        await SnagFolders.write(target.handle,target.path,name,blob,new AbortController().signal);
+        outcomes.set(track.key,{text:i18n.downloaded,result:{size:blob.size,ext:SnagFormat.extension(track.record)}}); scheduleRender();
+        return;
+    }
+    if (group.kind==='image' && (destination.imageBatch || SidebarImages.urls(group).length>1 || track.image?.protectedPreview || SnagImageSources.needsReferrer(new URL(track.record.url))))
+        return startMedia(group,'full',null,destination);
     if (group.kind === "video" || group.kind === "audio" || destination.ticket || destination.path && !downloadData(track).downFileName)
         return startMedia(group,mainDownloadMode(group,track),null,destination);
-    await downloadTrack(track,destination);
+    await downloadTrack(track,destination,group);
 }
-async function downloadTrack(track,destination) {
+async function downloadTrack(track,destination,group) {
     if (outcomes.get(track.key)?.pending) return;
     const epoch = generation;
     outcomes.set(track.key,{ text:i18n.sideDownloading, pending:true });
@@ -984,7 +1087,7 @@ async function downloadTrack(track,destination) {
             filename,saveAs:destination.saveAs });
         if (epoch !== generation) return;
         if (result.id != null) {
-            downloads.set(result.id, { track, epoch,destination });
+            downloads.set(result.id, { track, epoch,destination,group });
             const [item] = await chrome.downloads.search({ id:result.id });
             if (item) downloadState(result.id,item.state,item.error);
         } else if (result.handedOff) {
@@ -1003,8 +1106,8 @@ function downloadState(id,state,error) {
     downloads.delete(id);
     if (job.epoch !== generation) return;
     const { track } = job;
-    if (!G.disableInternalDownloader && track.record.requestId && /^(SERVER_|NETWORK_FAILED)/.test(error || "")) {
-        startMedia({key:track.key,kind:track.kind,tracks:[track]},'full',null,job.destination).then(() => {
+    if (!G.disableInternalDownloader && (track.record.requestId || job.group?.kind==='image') && /^(SERVER_|NETWORK_FAILED)/.test(error || "")) {
+        startMedia(job.group || {key:track.key,kind:track.kind,tracks:[track]},'full',null,job.destination).then(() => {
             if (job.epoch === generation) outcomes.delete(track.key);
         }).catch(() => {
             if (job.epoch === generation) outcomes.set(track.key,{ text:i18n.sideInterrupted });
@@ -1059,16 +1162,33 @@ chrome.webNavigation.onDOMContentLoaded.addListener(event => {
 chrome.storage.onChanged.addListener((changes,area) => {
     if (area === "sync" && (changes.enable || changes.blockUrl || changes.blockUrlWhite) && tabId) refreshTab(tabId);
 });
-window.addEventListener("pagehide",() => { for (const frame of frames.values()) frame.port.disconnect(); });
+window.addEventListener("pagehide",() => {
+    imageDimensions([]);
+    for (const row of rows.values()) {
+        row.node.querySelector('.thumb').stopImage?.();
+        row.stopPreview?.();
+    }
+    for (const frame of frames.values()) frame.port.disconnect();
+});
 
 for (const type of ["all","video","image","audio","other"]) {
     const button = el("button");
     button.dataset.filter = type;
+    button.append(i18n(types[type]) + " ",el("span",null,"filter-count"));
     button.onclick = () => selectFilter(type);
     filterButtons.set(type,button);
     $id("filters").append(button);
 }
 $id("filters").setAttribute("aria-label",i18n.filter);
+const moreMenu = $id("more");
+moreMenu.addEventListener("keydown",event => {
+    if (event.key !== "Escape" || !moreMenu.open) return;
+    event.stopPropagation();
+    moreMenu.open = false;
+    moreMenu.querySelector("summary").focus();
+});
+moreMenu.addEventListener("focusout",event => { if (!moreMenu.contains(event.relatedTarget)) moreMenu.open = false; });
+document.addEventListener("pointerdown",event => { if (!moreMenu.contains(event.target)) moreMenu.open = false; });
 $id("scope").onfocus = () => tabOptions().catch(() => {});
 $id("scope").onchange = async event => {
     const id = Number(event.target.value);
@@ -1088,7 +1208,7 @@ $id("pick").onclick = async () => {
     await chrome.tabs.update(tabId,{ active:true });
     if (epoch !== generation) return;
     picking = true;
-    for (const frame of frames.values()) frame.port.postMessage({ type:"pick",active:true });
+    for (const frame of frames.values()) frame.port.postMessage({ type:"pick",active:true,kind:filter });
     say(i18n.sidePickHint);
     render();
 };
@@ -1096,22 +1216,51 @@ document.addEventListener("keydown",event => {
     if (event.key === "Escape" && picking) { stopPicker(); say(); render(); }
 });
 $id("multi").onclick = () => { multi = !multi; selections.clear(); render(); };
+for (const [id,label] of [['image-sort','imageSort'],['image-min','imageAnySize'],['image-format','imageAnyFormat']]) {
+    $id(id).setAttribute('aria-label',i18n(label));
+    $id(id).onchange=()=>{ selections.clear(); limit=45; render(); };
+}
+for (const format of SidebarImages.formats)
+    $id('image-format').add(new Option(format,format));
+$id('image-layout').onclick=()=>{ imageGrid=!imageGrid; render(); };
+$id('small-images').ontoggle=()=>{
+    if (!$id('small-images').open) for (const g of groups) if (g.noise) selections.delete(g.key);
+    scheduleRender();
+};
 $id("select-all").onchange = event => {
     selections.clear();
-    if (event.target.checked) for (const group of visible) {
-        if (group.tracks.length && (!group.rawSegment || $id("segments").open)) selections.add(group.key);
-    }
+    if (event.target.checked) for (const group of selectableGroups()) selections.add(group.key);
     render();
 };
 $id("copy-selected").onclick = () => copyTracks(visible.filter(group => selections.has(group.key)).map(choice));
 $id("save-selected").onclick = async () => {
     const jobs = visible.filter(group => selections.has(group.key));
-    if (jobs.length >= 10 && !confirm(i18n("confirmDownload",[String(jobs.length)]))) return;
-    await withDestination(true,null,async target => {
-        for (const group of jobs) {
-            try { await downloadGroup(group,target); } catch (error) { say(error.message); }
+    if (!jobs.length) return;
+    const epoch=generation, id=tabId, byTitle=jobs.every(g=>g.kind==='image') && $id('image-folder').checked;
+    const save=config=>withDestination(true,null,async target => {
+        if (byTitle) {
+            const page=await chrome.tabs.get(id);
+            const folder=SnagFolders.component(page.title) || SnagFolders.component(new URL(page.url).hostname) || i18n.sideImages;
+            target={...target,path:[target.path,folder].filter(Boolean).join('/')};
         }
-    }).catch(error => say(error.message));
+        const imageTarget=jobs.some(group=>group.kind==='image') ? {...target,imageBatch:crypto.randomUUID()} : target;
+        for (const group of jobs) {
+            if (epoch!==generation) return;
+            try { await downloadGroup(group,group.kind==='image' ? imageTarget : target); } catch (error) { say(error.message); }
+        }
+    },config).catch(error => say(error.message));
+    if (jobs.length<10) return save();
+    let config;
+    try { config=await SnagFolders.settings(); }
+    catch (error) { say(error.message); return; }
+    if (epoch!==generation) return;
+    const dialog=$id('batch-confirm');
+    dialog.querySelector('p').textContent=i18n("confirmDownload",[String(jobs.length)]);
+    dialog.querySelector('form').onsubmit=event=>{
+        if (event.submitter?.value==='save' && epoch===generation) save(config);
+    };
+    dialog.onclose=()=>{ dialog.querySelector('form').onsubmit=null; };
+    dialog.showModal();
 };
 $id("segments").ontoggle = () => {
     if (!$id("segments").open) for (const group of visible) {

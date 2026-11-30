@@ -1,15 +1,61 @@
 {
+  "imageUsedCapture": {
+    "message": "Showing captured version"
+  },
+  "imageOriginalAvailable": {
+    "message": "Try original"
+  },
+  "imageSort": {
+    "message": "Sort images"
+  },
+  "imagePageOrder": {
+    "message": "Page order"
+  },
+  "imagePixelsFirst": {
+    "message": "Largest dimensions"
+  },
+  "imageBytesFirst": {
+    "message": "Largest files"
+  },
+  "imageAnySize": {
+    "message": "Any dimensions"
+  },
+  "imageAnyFormat": {
+    "message": "All formats"
+  },
+  "imageList": {
+    "message": "List"
+  },
+  "imageGrid": {
+    "message": "Grid"
+  },
+  "imageSmall": {
+    "message": "Icons and small images"
+  },
+  "imageOnlySmall": {
+    "message": "Only icons and small images were found. Expand the section below to view or save them."
+  },
+  "imageNoMatch": {
+    "message": "No images match these filters."
+  },
+  "imageViewOriginal": {
+    "message": "View original"
+  },
+  "imagePageFolder": {
+    "message": "Use page title as subfolder"
+  },
   "batchEnded": {"message":"Finished"},
   "batchOtherPage": {"message":"No episode list on this page. Back to resources"},
   "batchOtherType": {"message":"Other media type"},
   "folderDefault": {"message":"Default save location"},
   "folderBrowser": {"message":"Browser download folder"},
+  "folderOpenDownloads": {"message":"Open browser download folder"},
+  "folderChange": {"message":"Change save location"},
   "folderRelative": {"message":"Optional subfolder"},
   "folderLocal": {"message":"A folder on this computer"},
   "folderPick": {"message":"Choose or change folder"},
   "folderGrant": {"message":"Allow writing"},
   "folderReset": {"message":"Use default folder"},
-  "folderSystemHint": {"message":"For a local folder, choose an ordinary folder such as one you created. The browser restricts system folders."},
   "folderReady": {"message":"Can save to $folder$","placeholders":{"folder":{"content":"$1"}}},
   "folderNeedsGrant": {"message":"Allow writing to $folder$ for this session.","placeholders":{"folder":{"content":"$1"}}},
   "folderUnsupported": {"message":"This browser supports the browser download folder."},
@@ -31,17 +77,16 @@
   "batchNew": {"message":"The page has changed. Open its list"},
   "batchSearch": {"message":"Search titles or numbers"},
   "batchClearSearch": {"message":"Clear search"},
-  "batchRange": {"message":"Range (1–20, 25, 30–)"},
-  "batchApply": {"message":"Apply range"},
   "batchFrom": {"message":"From current episode"},
   "batchInvert": {"message":"Invert selection"},
   "batchClear": {"message":"Clear selection"},
   "batchSelectVisible": {"message":"Select all ($count$)","placeholders":{"count":{"content":"$1"}}},
-  "batchBadRange": {"message":"Invalid range “$piece$”. Use numbers from 1 to $max$.","placeholders":{"piece":{"content":"$1"},"max":{"content":"$2"}}},
   "batchEmpty": {"message":"No episodes to show"},
   "batchCurrent": {"message":"Current"},
   "batchVip": {"message":"Member"},
   "batchInvalid": {"message":"Unavailable"},
+  "batchVideoCount": {"message":"$count$ videos","placeholders":{"count":{"content":"$1"}}},
+  "batchPartCount": {"message":"$count$ parts","placeholders":{"count":{"content":"$1"}}},
   "batchExpandParts": {"message":"Show parts"},
   "batchNext": {"message":"Next page"},
   "batchLoadAll": {"message":"Load all"},
@@ -345,6 +390,7 @@
   "sideNoPreview": {
     "message": "No preview"
   },
+  "sideCopyLinks": {"message":"Copy links"},
   "sideCopyLink": {
     "message": "Copy link"
   },
@@ -353,9 +399,6 @@
   },
   "sideFindMore": {
     "message": "Can't find the media?"
-  },
-  "sideFindHint": {
-    "message": "Rescan keeps your playback position. Reload page starts the page again."
   },
   "playbackTitle": { "message": "Playback controls" },
   "playbackBack": { "message": "Back to resources" },
@@ -375,7 +418,9 @@
   "playbackGone": { "message": "The player has left the page. Looking again." },
   "playbackActionFailed": { "message": "The page could not complete this action. Try the player on the original page." },
   "playbackShotFailed": { "message": "This player could not save a screenshot." },
-  "settingsGeneral": { "message": "General settings" },
+  "settingsGeneral": { "message": "Everyday settings" },
+  "settingsExternal": { "message": "External tools" },
+  "settingsAppearanceOther": { "message": "Appearance and behavior" },
   "settingsCapture": { "message": "Capture rules" },
   "settingsExtensions": { "message": "File extensions" },
   "settingsMediaTypes": { "message": "Media types" },
@@ -390,10 +435,9 @@
   "settingsDedup": { "message": "Skip duplicate resources" },
   "settingsNewest": { "message": "Show newest resources first" },
   "settingsSaveFiles": { "message": "Saving files" },
-  "settingsAskWhere": { "message": "Ask where to save each download" },
+  "settingsAskWhere": { "message": "Ask where to save single files" },
   "settingsUseNames": { "message": "Use a custom filename" },
   "settingsEditName": { "message": "Edit filename template" },
-  "settingsAutoSave": { "message": "Changes are saved automatically." },
   "settingsSaved": { "message": "Saved" },
   "settingsSaveFailed": { "message": "Could not save. Try again." },
   "settingsTransfer": { "message": "Back up settings" },
@@ -511,13 +555,13 @@
     "message": "Clear"
   },
   "deepSearch": {
-    "message": "Search"
+    "message": "Deep search"
   },
   "closeSearch": {
     "message": "Close Search"
   },
   "cacheCapture": {
-    "message": "Capture"
+    "message": "Cache capture"
   },
   "closeCapture": {
     "message": "Close Capture"
@@ -636,17 +680,8 @@
   "noMatch": {
     "message": "No Match"
   },
-  "blockResourceTip": {
-    "message": "Block the resources you do not want to appear"
-  },
   "regexSuffixTip": {
     "message": "Assign a suffix to the obtained URL. It can be left blank, and the file extension will be detected automatically (many files do not have a suffix)"
-  },
-  "regexTip": {
-    "message": "Regular expressions are resource-intensive. Use them only when necessary."
-  },
-  "copyTip": {
-    "message": "Customize the content copied to the clipboard for use with third-party applications."
   },
   "replaceKeywordList": {
     "message": "Replace the Keyword List"
@@ -662,12 +697,6 @@
   },
   "address": {
     "message": "Address"
-  },
-  "aria2Tip": {
-    "message": "An excellent download tool. View the documentation for usage instructions."
-  },
-  "m3u8DLTips": {
-    "message": "An excellent third-party tool for downloading M3U8 and MPD streams. View the documentation for usage instructions."
   },
   "invoke": {
     "message": "Invoke"
@@ -879,17 +908,8 @@
   "m3u8Url": {
     "message": "M3U8 URL"
   },
-  "nextLevelTip": {
-    "message": "This M3U8 file nests multiple M3U8 files."
-  },
-  "multipleAudiosTip": {
-    "message": "This M3U8 file contains multiple audio tracks."
-  },
   "multipleSubtitles": {
     "message": "Subtitle Tracks"
-  },
-  "multipleSubtitlesTip": {
-    "message": "This M3U8 file contains multiple subtitle tracks."
   },
   "possibleKey": {
     "message": "Possible Key Found"

@@ -20,39 +20,70 @@
   <div class="settings-layout">
     <header class="settings-brand"><img src="img/brand.svg" width="32" height="32" alt=""><span data-i18n="titleOption"></span></header>
     <nav class="settings-nav" aria-label="Settings">
-      <a href="#general" data-i18n="settingsGeneral"></a>
-      <details>
-        <summary data-i18n="settingsCapture"></summary>
-        <a href="#anchorSuffix" data-i18n="settingsExtensions"></a>
-        <a href="#anchorType" data-i18n="settingsMediaTypes"></a>
-        <a href="#anchorRegexMatch" data-i18n="regexMatch"></a>
-        <a href="#anchorBlockUrl" data-i18n="blockUrl"></a>
-      </details>
-      <details>
-        <summary data-i18n="settingsDownloads"></summary>
-        <a href="#anchorDownloader" data-i18n="downloader"></a>
-        <a href="#anchorReplaceTags" data-i18n="settingsNames"></a>
-        <a href="#anchorCopy" data-i18n="copy"></a>
-        <a href="#anchorM3u8Parser" data-i18n="m3u8Parser"></a>
-      </details>
-      <details>
+      <a href="#general"><svg class="ui-icon" aria-hidden="true"><use href="img/interface.svg#controls"></use></svg><span data-i18n="settingsGeneral"></span></a>
+      <a href="#anchorOperation"><svg class="ui-icon" aria-hidden="true"><use href="img/interface.svg#archive"></use></svg><span data-i18n="settingsBackup"></span></a>
+      <details id="settings-advanced">
         <summary data-i18n="settingsAdvanced"></summary>
-        <a href="#anchorOtherSettings" data-i18n="otherSettings"></a>
-        <a href="#anchorScriptSettings" data-i18n="Script"></a>
-        <a href="#anchorCustomCSS" data-i18n="customCSS"></a>
-        <a href="#anchorAria2Rpc">Aria2 RPC</a>
-        <a href="#anchorSend2local" data-i18n="send2local"></a>
-        <a href="#anchorM3u8dl" data-i18n="sideurlprotocol"></a>
-        <a href="#anchorInvokeApp" data-i18n="invokeApp"></a>
-        <a href="#anchorMQTT" data-i18n="MQTT"></a>
+        <div class="settings-group">
+          <h2 data-i18n="settingsCapture"></h2>
+          <a href="#anchorSuffix" data-i18n="settingsExtensions"></a>
+          <a href="#anchorType" data-i18n="settingsMediaTypes"></a>
+          <a href="#anchorRegexMatch" data-i18n="regexMatch"></a>
+          <a href="#anchorBlockUrl" data-i18n="blockUrl"></a>
+          <a href="#anchorScriptSettings" data-i18n="deepSearch"></a>
+        </div>
+        <div class="settings-group">
+          <h2 data-i18n="settingsDownloads"></h2>
+          <a href="#anchorDownloader" data-i18n="downloader"></a>
+          <a href="#anchorReplaceTags" data-i18n="settingsNames"></a>
+          <a href="#anchorCopy" data-i18n="copy"></a>
+          <a href="#anchorM3u8Parser" data-i18n="m3u8Parser"></a>
+        </div>
+        <div class="settings-group">
+          <h2 data-i18n="settingsAppearanceOther"></h2>
+          <a href="#anchorCustomCSS" data-i18n="customCSS"></a>
+          <a href="#anchorOtherSettings" data-i18n="otherSettings"></a>
+        </div>
+        <div class="settings-group">
+          <h2 data-i18n="settingsExternal"></h2>
+          <a href="#anchorAria2Rpc">Aria2 RPC</a>
+          <a href="#anchorSend2local" data-i18n="send2local"></a>
+          <a href="#anchorM3u8dl" data-i18n="sideurlprotocol"></a>
+          <a href="#anchorInvokeApp" data-i18n="invokeApp"></a>
+          <a href="#anchorMQTT" data-i18n="MQTT"></a>
+        </div>
       </details>
-      <a href="#anchorOperation" data-i18n="settingsBackup"></a>
-      <a href="#anchorAbout" data-i18n="about"></a>
+      <a href="#anchorAbout"><svg class="ui-icon" aria-hidden="true"><use href="img/interface.svg#info"></use></svg><span data-i18n="about"></span></a>
     </nav>
     <label class="mobile-section" for="settings-jump"><span data-i18n="settingsCategory"></span><select id="settings-jump"></select></label>
     <main class="options settings-pane">
       <section id="general" class="active">
         <h1 class="optionsTitle" data-i18n="settingsGeneral"></h1>
+        <div class="optionBox preferences">
+          <h2 data-i18n="settingsSaveFiles"></h2>
+          <div class="folder-current">
+            <svg class="ui-icon" aria-hidden="true"><use href="img/interface.svg#folder"></use></svg>
+            <div><small data-i18n="folderDefault"></small><strong id="folder-current" dir="auto"></strong></div>
+            <button id="folder-open" hidden data-i18n="folderOpenDownloads"></button>
+            <button id="folder-authorize" hidden data-i18n="folderGrant"></button>
+          </div>
+          <details id="folder-change" class="setting-disclosure"><summary data-i18n="folderChange"></summary>
+            <fieldset class="folder-options">
+              <legend data-i18n="folderDefault"></legend>
+              <label><input id="folder-browser" type="radio" name="save-folder" checked> <span data-i18n="folderBrowser"></span></label>
+              <label for="folder-path" data-i18n="folderRelative"></label>
+              <input id="folder-path" type="text" placeholder="Snag/B站" dir="auto">
+              <label><input id="folder-local" type="radio" name="save-folder"> <span data-i18n="folderLocal"></span></label>
+              <div><button id="folder-pick" data-i18n="folderPick"></button><button id="folder-reset" hidden data-i18n="folderReset"></button></div>
+            </fieldset>
+          </details>
+          <span id="folder-status" role="status"></span>
+          <label><span data-i18n="settingsAskWhere"></span><input type="checkbox" role="switch" id="saveAs" save="click" disabled></label>
+          <details class="setting-disclosure preferences"><summary data-i18n="settingsNames"></summary>
+            <label><span data-i18n="settingsUseNames"></span><input type="checkbox" role="switch" id="TitleName" save="click" disabled></label>
+            <a href="#downFileName" data-i18n="settingsEditName"></a>
+          </details>
+        </div>
         <div class="optionBox preferences">
           <h2 data-i18n="settingsBrowsing"></h2>
           <label><span data-i18n="settingsSidebar"></span><input type="checkbox" role="switch" id="sidePanel" save="click" disabled></label>
@@ -60,23 +91,7 @@
           <label><span data-i18n="settingsDedup"></span><input type="checkbox" role="switch" id="checkDuplicates" save="click" disabled></label>
           <label><span data-i18n="settingsNewest"></span><input type="checkbox" role="switch" id="reverse" save="click" disabled></label>
         </div>
-        <div class="optionBox preferences">
-          <h2 data-i18n="settingsSaveFiles"></h2>
-          <fieldset class="folder-options">
-            <legend data-i18n="folderDefault"></legend>
-            <label><input id="folder-browser" type="radio" name="save-folder" checked> <span data-i18n="folderBrowser"></span></label>
-            <label for="folder-path" data-i18n="folderRelative"></label>
-            <input id="folder-path" type="text" placeholder="Snag/B站" dir="auto">
-            <label><input id="folder-local" type="radio" name="save-folder"> <span data-i18n="folderLocal"></span></label>
-            <div><button id="folder-pick" data-i18n="folderPick"></button><button id="folder-authorize" hidden data-i18n="folderGrant"></button><button id="folder-reset" hidden data-i18n="folderReset"></button></div>
-            <small data-i18n="folderSystemHint"></small>
-            <span id="folder-status" role="status"></span>
-          </fieldset>
-          <label><span data-i18n="settingsAskWhere"></span><input type="checkbox" role="switch" id="saveAs" save="click" disabled></label>
-          <label><span data-i18n="settingsUseNames"></span><input type="checkbox" role="switch" id="TitleName" save="click" disabled></label>
-          <a href="#downFileName" data-i18n="settingsEditName"></a>
-        </div>
-        <p class="save-note" role="status" id="setting-feedback" data-i18n="settingsAutoSave"></p>
+        <p class="save-note" role="status" id="setting-feedback"></p>
       </section>
 
     <!-- 抓取后缀 -->
@@ -133,16 +148,7 @@
           data-i18n-outer="blockResource"></span>
       </h1>
       <div class="optionBox">
-        <span class="explain"><b data-i18n="blockResource"></b>
-          <p data-i18n-outer="blockResourceTip"></p>
-        </span><br>
-        <span class="explain"><b data-i18n="flag"></b>
-
-        </span><br>
-        <span class="explain"><b data-i18n="suffix"></b>
-          <p data-i18n-outer="regexSuffixTip"></p>
-        </span><br>
-        <span class="explain"><b data-i18n="regexTip"></b></span><br><br>
+        <p class="explain" data-i18n="regexSuffixTip"></p>
         <table id="regexList">
           <tr>
             <th data-i18n="flag"></th>
@@ -208,7 +214,7 @@
 
     <!-- 脚本设置 -->
     <section id="anchorScriptSettings">
-      <h1 class="optionsTitle" data-i18n="Script"></h1>
+      <h1 class="optionsTitle" data-i18n="deepSearch"></h1>
       <div class="optionBox" id="scriptOption">
         <div class="list loose">
 
@@ -236,10 +242,7 @@
         <p data-i18n-outer="copy"></p>
       </h1>
       <div class="optionBox">
-        <span class="explain">
-          <p data-i18n-outer="copyTip"></p><br />
-          <a href="#tag-help" data-i18n="replaceKeywordList"></a><br /><br />
-        </span>
+        <a href="#tag-help" data-i18n="replaceKeywordList"></a>
         <div class="item">
           <div>HLS m3u8</div>
           <textarea id="copyM3U8" save="input" type="text" class="width100"></textarea>
@@ -265,9 +268,6 @@
         Aria2 RPC
       </h1>
       <div class="optionBox">
-        <span class="explain">
-          <p data-i18n-outer="aria2Tip"></p>
-        </span>
         <div class="list">
           <div class="item">
             <div><span data-i18n-outer="enable"></span> Aria2 RPC</div>
@@ -393,7 +393,6 @@
         <span class="explain">
           <a href="https://github.com/nilaoda/N_m3u8DL-CLI" target="_blank">N_m3u8DL-CLI</a> / <a
             href="https://github.com/nilaoda/N_m3u8DL-RE" target="_blank">N_m3u8DL-RE</a>
-          <p data-i18n-outer="m3u8DLTips"></p>
         </span>
         <div class="list">
           <div class="item">
@@ -487,7 +486,6 @@
     <section id="anchorReplaceTags">
       <h1 class="optionsTitle" data-i18n="replaceTags"></h1>
       <div class="optionBox" id="tag">
-        <span class="explain"></span>
         <details id="tag-help" tabindex="-1">
           <summary data-i18n="replaceKeywordList"></summary>
           <p><code>${title} · ${fileName} · ${ext} · ${fullFileName} · ${url} · ${referer} · ${webUrl} · ${fullDate} · ${time}</code></p>

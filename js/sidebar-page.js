@@ -4,6 +4,10 @@
     globalThis.__snagSidebarPage = chrome.runtime.onConnect;
     const mediaSelector = 'video,audio,img,a[download],a[href*=".pdf" i]';
     const nodeIds = new WeakMap();
+    function nodeId(node) {
+        if (!nodeIds.has(node)) nodeIds.set(node,++nextId);
+        return nodeIds.get(node);
+    }
     const thumbnails = new WeakMap();
     const youtubeSettings = new WeakMap();
     const publishers = new Map();
@@ -161,7 +165,7 @@
             }
             if (tag === "video") sources.push(...declaredTracks(node));
         }
-        if (!nodeIds.has(node)) nodeIds.set(node, ++nextId);
+        nodeId(node);
         const figure = node.closest("figure");
         const captionId = node.getAttribute("aria-labelledby");
         const player = tag === "video" && node.closest("#movie_player");
@@ -245,13 +249,15 @@
         return document.referrerPolicy || "";
     }
     // Read only the current document and its completed requests. Scanning never starts playback or fetches a file.
-    function scanPage(roots) {
+    function scanPage(roots,backgrounds) {
         updateTimingRoute();
         const info = pageInfo();
         const files = new Map();
+        const observedImages = new Set();
         for (const entry of performance.getEntriesByType("resource")) {
             const url = webUrl(entry.name);
             if (!url || entry.responseStatus >= 400) continue;
+            observedImages.add(url);
             if (timingRoute && entry.startTime < routeStarted &&
                 !(info && SnagBili.representation(url)?.cid === info.cid)) continue;
             const kind = { img:"image", image:"image", video:"video", audio:"audio" }[entry.initiatorType];
@@ -265,9 +271,20 @@
             }
         }
         const declared = [];
+        if (!backgrounds) {
+            const index = SnagPageImages.backgroundIndex();
+            for (const root of roots.keys()) index.dirty.add(root);
+            index.update();
+            backgrounds = index.known;
+        }
+        for (const urls of backgrounds.values()) for (const url of urls) {
+            if (observedImages.has(url)) files.set(url,{...files.get(url),url,kind:'image'});
+        }
         for (const node of mediaElements(roots)) {
             const item = describe(node);
             if (!item) continue;
+            if (node.localName==='video' && observedImages.has(node.poster))
+                files.set(node.poster,{...files.get(node.poster),url:node.poster,kind:'image'});
             if (item.loaded && /^https?:\/\//i.test(item.current)) {
                 files.set(item.current, { ...files.get(item.current), url:item.current, kind:item.kind });
             }
@@ -302,8 +319,9 @@
         useContext(message);
         const roots = new Map();
         discoverShadowRoots(document,0,roots);
-        for (const publish of publishers.keys()) publish(roots);
-        const files = scanPage(roots);
+        let backgrounds;
+        for (const publish of publishers.keys()) backgrounds=publish(roots);
+        const files = scanPage(roots,backgrounds);
         lastScan = { page:location.href, files };
         respond(files);
     });
@@ -315,6 +333,20 @@
         window.navigation?.addEventListener("currententrychange",updateTimingRoute,{signal:life.signal});
         window.addEventListener("popstate",updateTimingRoute,{signal:life.signal});
         const nodes = new Map();
+        const backgroundImages = SnagPageImages.backgroundIndex(()=>queue(false),life.signal);
+        const imagePixels = SnagPageImages.pixelSizes(queue,life.signal);
+        const imageBoxes = new Map();
+        const imageResize = new ResizeObserver(entries=>{
+            for (const {target,contentRect} of entries) {
+                if (!imageBoxes.has(target)) continue;
+                const edge=Math.max(contentRect.width,contentRect.height);
+                const size=edge===0 ? 0 : edge<=48 ? 1 : edge<=300 ? 2 : 3;
+                const old=imageBoxes.get(target);
+                imageBoxes.set(target,size);
+                if (old!==null && old!==size) queue();
+            }
+        });
+        let inlinePick, pickKind;
         const pickedInShadow = new Set();
         const shadowRoots = new Map();
         const filePreviews = new Map();
@@ -388,6 +420,7 @@
         function publish(scannedRoots) {
             clearTimeout(pending);
             pending = null;
+            publishPending = false;
             pruneShadowRoots();
             if (scannedRoots) for (const [root,depth] of scannedRoots) {
                 if (!shadowRoots.has(root) && shadowRoots.size < 64) {
@@ -395,13 +428,35 @@
                     observeShadow(root);
                 }
             }
+            if (scannedRoots) for (const root of [document,...shadowRoots.keys()]) backgroundImages.invalidate(root);
+            backgroundImages.update();
+            const backgrounds = backgroundImages.known, originals = SnagPageImages.pixivOriginals();
             const list = [], all = mediaElements(shadowRoots);
+            for (const node of backgrounds.keys()) all.add(node);
             for (const node of pickedInShadow) {
                 if (node.isConnected) all.add(node);
                 else pickedInShadow.delete(node);
             }
+            for (const node of imageBoxes.keys()) if (!all.has(node)) { imageResize.unobserve(node); imageBoxes.delete(node); }
             nodes.clear();
             for (const node of all) {
+                const id = nodeId(node);
+                const addImage = (url,key,role) => {
+                    if (!url && role!=='img') return;
+                    if (!imageBoxes.has(node)) { imageBoxes.set(node,null); imageResize.observe(node); }
+                    const item = SnagPageImages.describe(node,url,key,role,originals,imagePixels);
+                    nodes.set(key,node); list.push(item);
+                };
+                (backgrounds.get(node) || []).forEach((url,i)=>addImage(url,id+':bg'+i,'background'));
+                if (node.localName === 'video') addImage(webUrl(node.poster),id+':poster','poster');
+                if (inlinePick?.node === node) {
+                    list.push(inlinePick.item); nodes.set(inlinePick.item.id,node);
+                }
+                if (node.localName === 'img') {
+                    addImage(webUrl(node.currentSrc || node.getAttribute('src')),id,'img');
+                    continue;
+                }
+                if (!node.matches(mediaSelector)) continue;
                 const item = describe(node);
                 if (!item) continue;
                 if (node.matches("video.dplayer-video") && !observedSlots.has(node)) {
@@ -412,6 +467,12 @@
                 list.push(item);
             }
             const videos = list.filter(item => item.kind === "video");
+            const images = list.filter(item=>item.kind==='image');
+            images.sort((a,b)=>{
+                const pos = nodes.get(a.id).compareDocumentPosition(nodes.get(b.id));
+                return pos & Node.DOCUMENT_POSITION_DISCONNECTED ? 0 : pos & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : pos & Node.DOCUMENT_POSITION_PRECEDING ? 1 : 0;
+            });
+            images.forEach((item,i)=>{ item.order=i; });
             watchingStream = !playbackRoute(location.href) && videos.some(item => item.stream && !item.objectStream && !item.protectedMedia);
             const primary = videos.find(item => item.youtubeId);
             if (primary?.ad || primary?.youtubeId !== menuVideoId) {
@@ -451,16 +512,23 @@
                 previous = signature;
                 port.postMessage({type:"elements",list,info,playlists,segments,videoSegments,watchRevision,referrerPolicy,documentStart:performance.timeOrigin});
             }
+            return backgrounds;
         }
-        function queue() {
-            if (!pending) pending = setTimeout(publish, 180);
+        let publishPending = false;
+        function queue(mediaChanged=true) {
+            if (mediaChanged) publishPending=true;
+            if (!pending) pending = setTimeout(()=>{
+                pending=null;
+                if (publishPending || backgroundImages.update()) publish();
+            },180);
         }
         const watchedNodes = mediaSelector + ',source,.ytp-settings-menu,meta[name="referrer" i]';
-        const observation = {childList:true,subtree:true,attributes:true,
-            attributeFilter:["src","srcset","sizes","href","poster","alt","title","aria-label","aria-labelledby","label","data-quality","type","download","id","data-video-id","name","content"]};
+        const observation = {childList:true,subtree:true,attributes:true,attributeOldValue:true,
+            attributeFilter:["src","srcset","sizes","href","poster","alt","title","aria-label","aria-labelledby","label","data-quality","type","download","id","data-video-id","name","content","style","class","media","referrerpolicy","data-pswp-src",...SnagPageImages.attributes]};
         const mediaEvents = ["load","loadeddata","loadedmetadata","durationchange","resize","emptied","playing","pause","ended","encrypted"];
         function mediaEvent(event) {
             const node = event.target;
+            if (event.type==='load' && node.matches?.('link[rel~="stylesheet"]')) { backgroundImages.invalidate(node.getRootNode()); queue(); return; }
             if (!node.matches?.(mediaSelector)) return;
             if (event.type === "loadedmetadata") {
                 thumbnails.delete(node);
@@ -473,6 +541,7 @@
             for (const event of mediaEvents) root.addEventListener(event,mediaEvent,{capture:true,signal:life.signal});
         }
         function observeShadow(root) {
+            backgroundImages.dirty.add(root);
             observer.observe(root,observation);
             listenMedia(root);
         }
@@ -495,24 +564,48 @@
             return pruned;
         }
         const observer = new MutationObserver(changes => {
-            let changed = changes.some(c => c.removedNodes.length) && pruneShadowRoots();
+            const removed = changes.some(c=>c.removedNodes.length);
+            let changed = removed && pruneShadowRoots();
+            if (removed && backgroundImages.prune()) changed=true;
+            let checkBackgrounds=false;
             for (const change of changes) {
                 if (change.type === "attributes") {
+                    if (!change.target.isConnected || change.target.hasAttribute('data-snag-outline')) continue;
+                    const attr=change.attributeName;
+                    if (['class','style','id'].includes(attr)) {
+                        if (backgroundImages.attribute(change.target,attr,change.oldValue)) checkBackgrounds=true;
+                        if (attr==='class' && SnagPageImages.uiHint(change.oldValue)!==SnagPageImages.uiHint(change.target.getAttribute('class')) &&
+                            (imageBoxes.has(change.target) || change.target.querySelector('img'))) changed=true;
+                        if (attr!=='id') continue;
+                    }
                     changed ||= change.target.matches(watchedNodes) || change.target.localName === "meta" ||
-                        (["id","data-video-id"].includes(change.attributeName) && (shadowRoots.size || change.target.querySelector("video")));
+                        (change.target.localName==='a' && change.target.querySelector('img,video')) ||
+                        ((attr==='data-video-id' || attr==='id' && /player/i.test((change.oldValue || '')+' '+change.target.id)) &&
+                            (change.target.querySelector('video') || [...shadowRoots.keys()].some(root=>change.target.contains(root.host))));
                     continue;
                 }
                 const parent = change.target.getRootNode(), depth = parent === document ? 0 : shadowRoots.get(parent);
                 if (depth === undefined) continue;
+                if (change.target.localName==='style' || [...change.addedNodes,...change.removedNodes].some(n=>
+                    n.nodeType===1 && (n.matches('style,link[rel~="stylesheet"]') || n.querySelector('style,link[rel~="stylesheet"]')))) {
+                    backgroundImages.invalidate(parent); changed=true;
+                }
+                let inserted=false;
                 for (const node of change.addedNodes) if (node.nodeType === 1 && node.isConnected) {
+                    if (!node.hasAttribute('data-snag-outline')) {
+                        inserted=true;
+                        backgroundImages.dirty.add(node);
+                        checkBackgrounds=true;
+                    }
                     const count = shadowRoots.size;
                     discoverShadowRoots(node,depth,shadowRoots,observeShadow);
                     changed ||= shadowRoots.size !== count;
                 }
+                if (inserted) backgroundImages.changedChildren(change.target);
                 changed ||= [...change.addedNodes,...change.removedNodes].some(n =>
                     n.nodeType === 1 && (n.matches(watchedNodes) || n.querySelector(watchedNodes)));
             }
-            if (changed) queue();
+            if (changed || checkBackgrounds) queue(changed);
         });
         observer.observe(document,observation);
         listenMedia(document);
@@ -547,6 +640,7 @@
         document.addEventListener("snag-bili-list",queuePlaybackList,{signal:life.signal});
         const playbackLists = new PerformanceObserver(batch => {
             const entries = batch.getEntries();
+            backgroundImages.cssLoaded(entries);
             if (rememberLists(entries)) queue();
             if (watchedPlayer && entries.some(entry => /\/youtubei\/v1\/player(?:[?#]|$)/.test(entry.name) &&
                 new URL(entry.name).origin === location.origin)) {
@@ -567,7 +661,7 @@
             watchRevision++;
             queue();
         },{signal:life.signal});
-        window.addEventListener("resize", queue, { signal: life.signal });
+        window.addEventListener("resize", () => { for (const root of [document,...shadowRoots.keys()]) backgroundImages.dirty.add(root); queue(); }, { signal: life.signal });
 
         function clearMark() {
             clearTimeout(hideTimer);
@@ -594,10 +688,14 @@
         window.addEventListener("scroll", position, { capture:true, passive:true, signal:life.signal });
         window.addEventListener("resize", position, { signal:life.signal });
         function hit(event) {
-            const direct = event.composedPath().find(node => node.matches?.(mediaSelector));
+            const media=node=>node.matches?.(mediaSelector+',svg');
+            const background=node=>node instanceof HTMLElement && SnagPageImages.backgrounds(node,true).length;
+            const path=event.composedPath(), direct=path.find(media);
             if (direct) return direct;
             const {clientX:x,clientY:y} = event;
-            const under = document.elementsFromPoint(x,y).find(node => node.matches(mediaSelector));
+            const stack=document.elementsFromPoint(x,y), painted=path.find(background) || stack.find(background);
+            if (painted && pickKind==='image') return painted;
+            const under = stack.find(media);
             if (under) return under;
             // A video with pointer-events:none is absent from the hit-test stack.
             const shadowVideos = [...nodes.values()].filter(node => node.localName === "video" && node.isConnected && node.getRootNode().host);
@@ -617,8 +715,9 @@
                 });
                 if (videos.length) return videos.length === 1 ? videos[0] : undefined;
             }
+            return painted;
         }
-        function capture(event) {
+        async function capture(event) {
             if (!picking || !event.isTrusted) return;
             const node = hit(event);
             if (event.type === "pointermove") { mark(node); return; }
@@ -626,11 +725,32 @@
             event.preventDefault();
             event.stopImmediatePropagation();
             if (event.type !== "click") return;
-            if (node.getRootNode() !== document) pickedInShadow.add(node);
+            pickedInShadow.add(node);
+            let id = nodeId(node);
+            const poster=node.localName==='video' && node.poster && (pickKind==='image' || !node.srcObject && (!node.currentSrc || node.readyState<2));
+            const background=(pickKind==='image' || !node.matches(mediaSelector)) && SnagPageImages.backgrounds(node,true)[0];
+            const selectedImage=node.localName==='img' ? node.currentSrc || node.src : poster ? node.poster : background;
+            const local = node.localName === 'svg' || /^(?:blob:|data:image\/)/i.test(selectedImage);
+            let inlineFile;
+            if (local) {
+                const file = await SnagPageImages.pickedData(node,selectedImage).catch(()=>null);
+                if (life.signal.aborted || !picking) return;
+                if (!file) { port.postMessage({type:'imageUnavailable'}); return; }
+                id += ':inline';
+                inlinePick = {node,item:{id,kind:'image',role:'inline',loaded:true,current:'',sources:[],
+                    title:node.getAttribute('aria-label') || node.alt || node.id || '',width:node.naturalWidth || 0,height:node.naturalHeight || 0}};
+                // Chromium serializes extension messages as JSON. Keep each message below its size limit.
+                const chunkSize=1024*1024;
+                for (let i=0;i<file.url.length;i+=chunkSize) port.postMessage({type:'pickedImageData',id,first:i===0,chunk:file.url.slice(i,i+chunkSize)});
+                inlineFile={type:file.type,size:file.size,url:file.url.slice(0,file.url.indexOf(',')+1)};
+            } else if (poster) id += ':poster';
+            else if (node.localName!=='img' && background) {
+                backgroundImages.targets.add(node); id += ':bg0';
+            }
             publish();
             picking = false;
             clearMark();
-            port.postMessage({ type: "picked", id: nodeIds.get(node) });
+            port.postMessage({type:"picked",id,file:inlineFile});
         }
         for (const type of ["pointermove","pointerdown","pointerup","mousedown","mouseup","click"]) {
             window.addEventListener(type, capture, { capture:true, passive:false, signal:life.signal });
@@ -723,7 +843,7 @@
                 }
                 port.postMessage(reply);
             }
-            if (message.type === "pick") { picking = message.active; clearMark(); }
+            if (message.type === "pick") { picking = message.active; pickKind=message.kind; clearMark(); }
             if (message.type === "locate") {
                 const node = nodes.get(message.id);
                 const found = !!(node?.isConnected && node.getClientRects().length);
@@ -742,6 +862,7 @@
             for (const request of filePreviews.keys()) releasePreview(request);
             life.abort();
             observer.disconnect();
+            imageResize.disconnect();
             adObserver.disconnect();
             menuObserver.disconnect();
             slotObserver.disconnect();

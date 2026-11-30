@@ -5,15 +5,15 @@
   --background-color-opacity: var(--overlay);
   --background-color-two: var(--page);
   --text-color: var(--text);
-  --text-error-color: #b52242;
+  --text-error-color: var(--danger);
   --text2-color: var(--accent);
   --link-color: var(--accent);
   --optionBox-color: var(--card);
 
   --button-color: var(--card);
-  --button-text-color: var(--accent);
-  --button-border: solid 1px var(--line);
-  --button-hover-color: var(--tint);
+  --button-text-color: var(--text);
+  --button-border: solid 1px var(--control-line);
+  --button-hover-color: var(--hover);
   --button-active-color: var(--line);
   --button2-color: var(--accent);
   --button2-text-color: var(--on-accent);
@@ -22,16 +22,16 @@
   --button2-active-color: var(--accent-pressed);
 
   --scrollbar-track-color: transparent;
-  --scrollbar-thumb-color: var(--accent);
+  --scrollbar-thumb-color: var(--control-line);
   --switch-off-color: var(--muted);
   --switch-on-color: var(--accent);
   --switch-round-color: var(--on-accent);
-  --input-border: solid 1px var(--muted);
+  --input-border: solid 1px var(--control-line);
   accent-color: var(--accent);
 }
 html {
   color: var(--text-color);
-  background: var(--background-color);
+  background: var(--page);
   scrollbar-width: thin;
 }
 input,
@@ -41,6 +41,8 @@ select {
   background: var(--background-color);
   scrollbar-width: thin;
   border: var(--input-border);
+  border-radius: var(--radius-control);
+  font-family: inherit;
 }
 a,
 a:link,
@@ -50,7 +52,9 @@ a:visited {
 button,
 .button,
 .button2 {
-  border-radius: 4px;
+  border-radius: var(--radius-control);
+  min-height: var(--control-height);
+  font: inherit;
   cursor: pointer;
   margin: 0 0 3px 0;
   user-select: none;
@@ -84,10 +88,11 @@ button:disabled,
 .button:disabled,
 .button2:disabled,
 .disabled {
-  background-color: #ccc;
-  color: #666;
+  background-color: var(--disabled-bg);
+  border-color: transparent;
+  color: var(--disabled-fg);
   cursor: not-allowed;
-  opacity: 0.6;
+  opacity: 1;
 }
 .bold {
   font-weight: bold;
@@ -105,13 +110,13 @@ button:disabled,
   height: 100%;
 }
 .line {
-  border-top: solid 1px rgb(0 0 0 / 50%);
+  border-top: solid 1px var(--line);
   margin: 10px 0 10px 0;
 }
 .no-drop {
-  background-color: #ccc !important;
+  background-color: var(--disabled-bg) !important;
   cursor: no-drop;
-  color: var(--button2-text-color);
+  color: var(--disabled-fg);
 }
 .icon {
   -webkit-user-drag: none;
@@ -130,10 +135,6 @@ button:disabled,
   background-color: var(--scrollbar-thumb-color);
 }
 @media (prefers-color-scheme: dark) {
-  :root {
-    --text-error-color: #ff99a7;
-    --optionBox-color: var(--background-color-two);
-  }
   img.regex {
     content: url(../img/regex-dark.png);
   }

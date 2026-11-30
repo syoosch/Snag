@@ -155,7 +155,7 @@ async function checkDownloadQueue(browser,t,source) {
     const dirIds = () => panel.eval('(async()=>Array.fromAsync((await (await navigator.storage.getDirectory()).getDirectoryHandle("snag-media-v1")).keys()))()');
     assert.ok(!(await dirIds()).some(id=>id===four[2].id || id===four[3].id));
     assert.ok(await until(()=>panel.eval([third,fourth].map(n=>row(n)+'.querySelector(".download").disabled && '+
-        row(n)+'.querySelector(".download").textContent===i18n.mediaQueued && '+row(n)+'.querySelector(".download-state button").textContent===i18n.mediaCancel').join(' && '))));
+        row(n)+'.querySelector(".job-message").textContent===i18n.mediaQueued && '+row(n)+'.querySelector(".download-state button").textContent===i18n.mediaCancel').join(' && '))));
     await panel.eval('startMedia([...rows.values()].find(r=>r.node==='+row(third)+').group)');
     assert.equal((await list()).length,5,'a queued task is deduplicated');
     const retry = await command('retry',{id:old.id});
@@ -295,7 +295,7 @@ test('分片进度、有限重试和离屏任务清理',async t => {
     assert.ok(progress && progress.totalParts===116 && progress.total===0 && progress.bytes>playlist.length);
     for (const width of [320,740]) {
         await panel.send('Emulation.setDeviceMetricsOverride',{width,height:700,deviceScaleFactor:1,mobile:false});
-        assert.ok(await until(()=>panel.eval(button+'.textContent.includes("4/116") && '+button+'.textContent.includes("3%") && '+
+        assert.ok(await until(()=>panel.eval(card+'.querySelector(".job-message").textContent.includes("4/116") && '+card+'.querySelector(".job-message").textContent.includes("3%") && '+
             card+'.querySelector(".download-state").textContent.includes(bytes('+progress.bytes+')) && '+
             'document.documentElement.scrollWidth<=innerWidth && '+button+'.getBoundingClientRect().right<=innerWidth')));
         await panel.eval('selectFilter("image")');
@@ -317,7 +317,7 @@ test('分片进度、有限重试和离屏任务清理',async t => {
     await start();
     assert.ok(await panel.eval('groups.some(g=>g.tracks.some(t=>t.record.url.endsWith("/chunked.m3u8") && !t.record.size))'));
     for (const i of [0,1,2,3]) held.get(i)();
-    assert.ok(await until(()=>held.has(7) && panel.eval(button+'.textContent.includes("4/116")')));
+    assert.ok(await until(()=>held.has(7) && panel.eval(card+'.querySelector(".job-message").textContent.includes("4/116")')));
     await panel.eval('mediaCommand("list").then(js=>mediaCommand("cancel",{id:js.find(j=>activeJob(j)).id}))');
     assert.ok(await until(async () => active===0 && !(await dirs()).length && !(await rules()).length));
     t.check('没有清单 Content-Length 时使用相同的进度，取消会终止在途请求并释放 OPFS 文件',true);

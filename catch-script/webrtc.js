@@ -2,8 +2,6 @@
     console.log("webrtc.js Start");
     if (document.getElementById("snagWebRTC")) { return; }
 
-    const buttonStyle = 'style="border:solid 1px #000;margin:2px;padding:2px;background:#fff;border-radius:4px;border:solid 1px #c7c7c780;color:#000;"';
-    const checkboxStyle = 'style="-webkit-appearance: auto;"';
     const Snag = document.createElement("div");
     Snag.innerHTML = `<img alt="" width="20" height="20" src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI2NCIgaGVpZ2h0PSI2NCIgdmlld0JveD0iMCAwIDY0IDY0Ij48cmVjdCB4PSIxIiB5PSIxIiB3aWR0aD0iNjIiIGhlaWdodD0iNjIiIHJ4PSIxNSIgZmlsbD0iIzM4Mzg3OCIgc3Ryb2tlPSIjNTY1NjkzIi8+PHBhdGggZD0iTTE0IDI3di05YTQgNCAwIDAgMSA0LTRoOW0yMyAyM3Y5YTQgNCAwIDAgMS00IDRoLTkiIGZpbGw9Im5vbmUiIHN0cm9rZT0iI2ZmZmFmNCIgc3Ryb2tlLXdpZHRoPSI0LjUiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIvPjxnIHRyYW5zZm9ybT0icm90YXRlKC0xMiAzMiAzMikiPjxyZWN0IHg9IjE5IiB5PSIyMiIgd2lkdGg9IjI2IiBoZWlnaHQ9IjIwIiByeD0iMyIgZmlsbD0iI2ZmY2E5NCIvPjxwYXRoIGQ9Im0yMiAzOCA3LTggNCA0IDQtNSA1IDl6IiBmaWxsPSIjNzA0OTYxIi8+PC9nPjwvc3ZnPg==" style="-webkit-user-drag: none;width: 20px;">
     <div id="snagWebRTC" style="display: flex; flex-direction: column; align-items: flex-start;">
@@ -18,7 +16,7 @@
                 <option value="-1">${i18n("selectAudio", "选择音频")}</option>
             </select>
         ${i18n("recordEncoding", "录制编码")}: <select id="mimeTypeList" style="max-width: 200px;"></select>
-        <label><input type="checkbox" id="autoSave1"} ${checkboxStyle} ><span data-i18n="save1hour">1小时保存一次</span></label>
+        <label><input type="checkbox" id="autoSave1" ><span data-i18n="save1hour">1小时保存一次</span></label>
         <label>
             <select id="videoBits">
                 <option value="2500000" data-i18n="videoBits">视频码率</option>
@@ -34,37 +32,20 @@
             </select>
         </label>
         <div>
-            <button id="start" ${buttonStyle} data-i18n="startRecording">开始录制</button>
-            <button id="stop" ${buttonStyle} data-i18n="stopRecording">停止录制</button>
-            <button id="save" ${buttonStyle} data-i18n="save">保存</button>
-            <button id="hide" ${buttonStyle} data-i18n="hide">隐藏</button>
-            <button id="close" ${buttonStyle} data-i18n="close">关闭</button>
+            <button id="start" data-i18n="startRecording">开始录制</button>
+            <button id="stop" data-i18n="stopRecording">停止录制</button>
+            <button id="save" data-i18n="save">保存</button>
+            <button id="hide" data-i18n="hide">隐藏</button>
+            <button id="close" data-i18n="close">关闭</button>
         </div>
     </div>
     `;
-    Snag.style = `
-        position: fixed;
-        z-index: 999999;
-        top: 10%;
-        left: 80%;
-        background: rgb(255 255 255 / 85%);
-        border: solid 1px #c7c7c7;
-        border-radius: 4px;
-        color: rgb(26, 115, 232);
-        padding: 5px 5px 5px 5px;
-        font-size: 12px;
-        font-family: "Microsoft YaHei", "Helvetica", "Arial", sans-serif;
-        user-select: none;
-        display: flex;
-        align-items: flex-start;
-        justify-content: space-evenly;
-        flex-direction: column;
-        line-height: 20px;`;
 
     // 创建 Shadow DOM 放入Snag
     const divShadow = document.createElement('div');
     const shadowRoot = divShadow.attachShadow({ mode: 'closed' });
     shadowRoot.appendChild(Snag);
+    setupSnagPanel(Snag,"snagWebRTC");
     // 页面插入Shadow DOM
     document.getElementsByTagName('html')[0].appendChild(divShadow);
 
@@ -92,20 +73,6 @@
     });
 
     // 隐藏
-    Snag.querySelector("#hide").addEventListener('click', function (event) {
-        // Snag.style.display = "none";
-        const content = Snag.querySelector("#snagWebRTC").style;
-        if (content.display === "none") {
-            content.display = "flex";
-            Snag.style.opacity = "";
-        } else {
-            content.display = "none";
-            Snag.style.opacity = "0.5";
-        }
-    });
-    Snag.querySelector("img").addEventListener('click', function (event) {
-        Snag.querySelector("#hide").click();
-    });
 
     const tracks = { video: [], audio: [] };
     const $tracks = { video: Snag.querySelector('#videoTrack'), audio: Snag.querySelector('#audioTrack') };
@@ -261,21 +228,6 @@
         }
     });
 
-    // #region 移动逻辑
-    let x, y;
-    const move = (event) => {
-        Snag.style.left = event.pageX - x + 'px';
-        Snag.style.top = event.pageY - y + 'px';
-    }
-    Snag.addEventListener('mousedown', function (event) {
-        x = event.pageX - Snag.offsetLeft;
-        y = event.pageY - Snag.offsetTop;
-        document.addEventListener('mousemove', move);
-        document.addEventListener('mouseup', function () {
-            document.removeEventListener('mousemove', move);
-        });
-    });
-    // #endregion 移动逻辑
 
     function download(chunks) {
         const blob = new Blob(chunks, { type: option.mimeType });

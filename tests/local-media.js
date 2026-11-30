@@ -251,7 +251,8 @@ test('侧栏本地下载、音轨与清理',async t => {
     await card(tracks,'123'); await click('video');
     assert.ok(await until(() => !!response));
     const busy = 'testRow.node.querySelector(".download")';
-    assert.ok(await until(() => panel.eval('updateRow(testRow,testRow.group);'+busy+'.disabled && '+busy+'.textContent.includes("%")')));
+    const status = 'testRow.node.querySelector(".download-state .job-message")';
+    assert.ok(await until(() => panel.eval('updateRow(testRow,testRow.group);'+busy+'.disabled && '+status+'.textContent.includes("%")')));
     function luminance(css) {
         const [r,g,b] = css.match(/\d+(?:\.\d+)?/g).slice(0,3).map(Number).map(value => {
             const c = value/255;
@@ -262,7 +263,7 @@ test('侧栏本地下载、音轨与清理',async t => {
     const ratios = [];
     for (const value of ['light','dark']) {
         await panel.send('Emulation.setEmulatedMedia',{features:[{name:'prefers-color-scheme',value}]});
-        const [fg,bg,opacity] = await panel.eval('(()=>{const s=getComputedStyle('+busy+');return [s.color,s.backgroundColor,s.opacity]})()');
+        const [fg,bg,opacity] = await panel.eval('(()=>{const s=getComputedStyle('+status+');return [s.color,getComputedStyle(testRow.node).backgroundColor,s.opacity]})()');
         const [low,high] = [fg,bg].map(luminance).sort((a,b) => a-b);
         const ratio = (high+.05)/(low+.05);
         assert.equal(opacity,'1'); assert.ok(ratio>=7,value+' progress contrast '+ratio);

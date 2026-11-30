@@ -124,7 +124,7 @@ async function checkUpgrade(t, coldStart) {
         localStorage.setItem('framepickCapture_autoDown','checked');`);
     const tabId = await browser.sw.eval('chrome.tabs.query({}).then(tabs => tabs.find(tab => tab.url?.endsWith("/upgrade")).id)');
     await browser.sw.eval('chrome.scripting.executeScript({target:{tabId:' + tabId +
-        '},world:"MAIN",files:["catch-script/i18n.js","catch-script/catch.js"]})');
+        '},world:"MAIN",files:["catch-script/i18n.js","catch-script/panel.js","catch-script/catch.js"]})');
     assert.deepEqual(await page.eval(`['selector','ffmpeg','autoDown'].map(key => localStorage.getItem('snagCapture_' + key))`),
         ['#movie',null,'']);
     t.check('旧版网页捕获设置被继承，手动关闭和已清除的偏好按原样保留',true);

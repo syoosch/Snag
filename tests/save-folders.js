@@ -4,9 +4,9 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const {EXT,launch,serve,send,html,fixture,test,until,intercept} = require('./lib/harness');
+const {launch,serve,send,html,fixture,test,until,intercept} = require('./lib/harness');
 const {call,click,input,check,json,panel} = require('./lib/bili-batch');
-const png = fs.readFileSync(path.join(EXT,'img/icon.png')), pdf = Buffer.from('%PDF-1.4\n%%EOF');
+const png = require('./lib/images').png(480,320), pdf = Buffer.from('%PDF-1.4\n%%EOF');
 const opfsFiles = (session,folder) => call(session,async folder=>{
     let dir = await navigator.storage.getDirectory();
     for (const name of folder.split('/')) dir = await dir.getDirectoryHandle(name);
@@ -37,14 +37,26 @@ test('双模式保存位置、授权、临时覆盖与同名写入',async t => {
     t.defer(site.close);
     let settings = await b.open(b.url('options.html'));
     await check(settings,'document.querySelector("#folder-browser").checked && !!window.showDirectoryPicker');
+    await check(settings,'document.querySelector("#folder-current").textContent===i18n.folderBrowser && !document.querySelector("#folder-open").hidden');
+    await settings.eval('chrome.downloads.showDefaultFolder=()=>{window.openedDownloads=navigator.userActivation.isActive}');
+    await gesture(settings,'#folder-open');
+    assert.equal(await settings.eval('window.openedDownloads'),true);
+    await gesture(settings,'#folder-change summary');
     await input(settings,'folder-path','../Snag/..\\B:站. /CON','change');
     await check(settings,'SnagFolders.settings().then(c=>c.relative==="Snag/B_站/_CON")');
     await settings.send('Page.reload'); await check(settings,'document.querySelector("#folder-path").value==="Snag/B_站/_CON"');
-    let page, p;
+    await check(settings,'document.querySelector("#folder-current").textContent===i18n.folderBrowser+" / Snag / B_站 / _CON"');
+    let page, p, visit = 0;
     async function openResources() {
-        page = await b.open(site.origin+'/page');
-        await page.eval('fetch("/guide.pdf").then(r=>r.arrayBuffer()).then(b=>b.byteLength)');
-        p = await panel(b,await b.tabId('/page'));
+        const route='/page?visit='+(++visit);
+        page = await b.open(site.origin+route);
+        // The restarted profile may restore the previous tab and reuse its cached files.
+        // Exercise saving with four completed requests belonging to this particular tab.
+        await call(page,paths=>Promise.all(paths.map(async url=>{
+            const response=await fetch(url,{cache:'no-store'});
+            return (await response.arrayBuffer()).byteLength;
+        })),['/film.mp4','/poster.png','/guide.pdf','/music.m4a']);
+        p = await panel(b,await b.tabId(route));
         await p.eval('selectFilter("all")');
         await check(p,'["film.mp4","poster.png","guide.pdf","music.m4a"].every(name=>groups.some(g=>g.tracks.some(t=>t.record.url.endsWith(name))))');
     }
@@ -65,7 +77,8 @@ test('双模式保存位置、授权、临时覆盖与同名写入',async t => {
     // Headless Chromium has no interactive OS picker. Its return value here is a native disk-backed
     // DirectoryHandle. Structured cloning, writes, locks, transactions and FFmpeg all run unmodified.
     await settings.eval('window.showDirectoryPicker=async opts=>{window.pickerOptions=opts;return (await navigator.storage.getDirectory()).getDirectoryHandle("Local target",{create:true})}');
-    await gesture(settings,'#folder-pick'); await check(settings,'document.querySelector("#folder-local").checked');
+    await gesture(settings,'#folder-change summary'); await gesture(settings,'#folder-pick');
+    await check(settings,'document.querySelector("#folder-local").checked && document.querySelector("#folder-open").hidden && document.querySelector("#folder-current").textContent==="Local target"');
     assert.equal(await settings.eval('pickerOptions.mode'),'readwrite');
     await settings.eval('window.showDirectoryPicker=async()=>{throw new DOMException("cancelled","AbortError")}');
     await click(settings,'folder-pick'); await check(settings,'SnagFolders.settings().then(c=>c.handle?.name==="Local target")');
@@ -179,7 +192,9 @@ test('双模式保存位置、授权、临时覆盖与同名写入',async t => {
     }
     await chooseAll(); await click(p,'bili-adjust');
     await p.eval('window.showDirectoryPicker=async()=> (await navigator.storage.getDirectory()).getDirectoryHandle("One batch",{create:true})');
-    await gesture(p,'#bili-folder'); await check(p,'$id("bili-summary").textContent.includes("One batch")');
+    await gesture(p,'#bili-folder'); await check(p,'$id("bili-destination").textContent===i18n("batchDestination","One batch / Batch title")');
+    await click(p,'bili-subfolder'); await check(p,'$id("bili-destination").textContent===i18n("batchDestination","One batch")');
+    await click(p,'bili-subfolder');
     await click(p,'bili-start');
     const waitFiles = async folder => assert.ok(await until(async()=>Object.keys(await opfsFiles(p,folder)).length===2),folder);
     await waitFiles('One batch/Batch title');
@@ -188,6 +203,7 @@ test('双模式保存位置、授权、临时覆盖与同名写入',async t => {
     assert.deepEqual(Object.keys(await opfsFiles(p,'One batch/Batch title')).sort(),['001 - Batch title · One.mp4','002 - Batch title · Two.mp4']);
     assert.equal(await p.eval('SnagFolders.settings().then(c=>c.handle.name)'),'Local target');
     await chooseAll();
+    await check(p,'$id("bili-destination").textContent===i18n("batchDestination","Local target / Batch title")');
     await p.eval('window.grants=[];FileSystemHandle.prototype.queryPermission=async()=>"prompt";FileSystemHandle.prototype.requestPermission=async function(){grants.push(navigator.userActivation.isActive);return "granted"}');
     await gesture(p,'#bili-start'); await waitFiles('Local target/Batch title');
     await showsFolder('Local target / Batch title');
@@ -207,13 +223,17 @@ test('双模式保存位置、授权、临时覆盖与同名写入',async t => {
     assert.deepEqual(p.errors,[]); assert.deepEqual(h.errors,[]);
     t.check('临时目录仅影响一批，子目录/零填充命名、每批一次真实点击授权、拒绝后保留选择并一键改存、恢复默认',true);
     await click(p,'bili-entry'); await check(p,'$id("bili-tabs").children.length===2');
-    await p.eval('$id("bili-tabs").children[1].click();const rowsB=$id("bili-rows").children;rowsB[1].click();rowsB[3].click();$id("bili-tabs").children[0].click()');
+    await p.eval(`$id("bili-tabs").children[1].click();
+        document.querySelector('.episode-row[data-key="av44/p1"]').click();
+        document.querySelector('.episode-parts .episode-row[data-key="BV1Local/p2"]').click();
+        document.querySelector('.part-toggle').click(); $id("bili-tabs").children[0].click();`);
     await click(p,'bili-start');
     const second = path.join(fallback,'002 - Second.mp4'), shared = path.join(fallback,'004 - Shared · Two.mp4');
     assert.ok(await until(()=>fs.existsSync(second) && fs.existsSync(shared)));
     assert.deepEqual(fs.readFileSync(second),fixture('video.mp4')); assert.deepEqual(fs.readFileSync(shared),fixture('video.mp4'));
     await click(p,'bili-entry'); await check(p,'$id("bili-tabs").children.length===2 && !$id("bili-workbench").hidden');
-    await p.eval('$id("bili-rows").children[0].click();$id("bili-tabs").children[1].click();$id("bili-rows").children[1].click()');
+    await p.eval(`document.querySelector('.episode-row[data-key="BV1Local/p1"]').click(); $id("bili-tabs").children[1].click();
+        document.querySelector('.episode-row[data-key="av44/p1"]').click();`);
     await click(p,'bili-start');
     assert.ok(await until(()=>fs.existsSync(path.join(fallback,'004 - Second.mp4'))));
     assert.equal(await p.eval('mediaJobs.filter(b=>b.batch).at(-1).rows.length'),2);

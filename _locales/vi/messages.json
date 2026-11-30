@@ -9,7 +9,6 @@
   "folderPick": {"message":"Choose or change folder"},
   "folderGrant": {"message":"Allow writing"},
   "folderReset": {"message":"Use default folder"},
-  "folderSystemHint": {"message":"For a local folder, choose an ordinary folder such as one you created. The browser restricts system folders."},
   "folderReady": {"message":"Can save to $folder$","placeholders":{"folder":{"content":"$1"}}},
   "folderNeedsGrant": {"message":"Allow writing to $folder$ for this session.","placeholders":{"folder":{"content":"$1"}}},
   "folderUnsupported": {"message":"This browser supports the browser download folder."},
@@ -31,17 +30,16 @@
   "batchNew": {"message":"The page has changed. Open its list"},
   "batchSearch": {"message":"Search titles or numbers"},
   "batchClearSearch": {"message":"Clear search"},
-  "batchRange": {"message":"Range (1–20, 25, 30–)"},
-  "batchApply": {"message":"Apply range"},
   "batchFrom": {"message":"From current episode"},
   "batchInvert": {"message":"Invert selection"},
   "batchClear": {"message":"Clear selection"},
   "batchSelectVisible": {"message":"Select all ($count$)","placeholders":{"count":{"content":"$1"}}},
-  "batchBadRange": {"message":"Invalid range “$piece$”. Use numbers from 1 to $max$.","placeholders":{"piece":{"content":"$1"},"max":{"content":"$2"}}},
   "batchEmpty": {"message":"No episodes to show"},
   "batchCurrent": {"message":"Current"},
   "batchVip": {"message":"Member"},
   "batchInvalid": {"message":"Unavailable"},
+  "batchVideoCount": {"message":"$count$ video","placeholders":{"count":{"content":"$1"}}},
+  "batchPartCount": {"message":"$count$ phần","placeholders":{"count":{"content":"$1"}}},
   "batchExpandParts": {"message":"Show parts"},
   "batchNext": {"message":"Next page"},
   "batchLoadAll": {"message":"Load all"},
@@ -601,6 +599,7 @@
   "sideNoPreview": {
     "message": "No preview"
   },
+  "sideCopyLinks": {"message":"Sao chép liên kết"},
   "sideCopyLink": {
     "message": "Copy link"
   },
@@ -609,9 +608,6 @@
   },
   "sideFindMore": {
     "message": "Can't find the media?"
-  },
-  "sideFindHint": {
-    "message": "Rescan keeps your playback position. Reload page starts the page again."
   },
   "playbackTitle": {
     "message": "Playback controls"
@@ -720,9 +716,6 @@
   },
   "settingsEditName": {
     "message": "Edit filename template"
-  },
-  "settingsAutoSave": {
-    "message": "Changes are saved automatically."
   },
   "settingsSaved": {
     "message": "Saved"
@@ -976,17 +969,8 @@
   "noMatch": {
     "message": "Không khớp"
   },
-  "blockResourceTip": {
-    "message": "Chặn các tài nguyên bạn không muốn xuất hiện"
-  },
   "regexSuffixTip": {
     "message": "Gán đuôi tệp cho URL thu được. Có thể để trống, và đuôi tệp sẽ tự động được cắt bớt (nhiều tệp không có đuôi)"
-  },
-  "regexTip": {
-    "message": "Biểu thức chính quy tiêu tốn nhiều tài nguyên, hãy sử dụng cẩn thận nếu không cần thiết"
-  },
-  "copyTip": {
-    "message": "Để thuận tiện cho việc sử dụng ứng dụng bên thứ ba, tùy chỉnh nội dung được ghi vào bộ nhớ tạm bởi nút sao chép"
   },
   "replaceKeywordList": {
     "message": "Danh sách từ khóa thay thế"
@@ -1002,12 +986,6 @@
   },
   "address": {
     "message": "Địa chỉ"
-  },
-  "aria2Tip": {
-    "message": "Một công cụ tải xuống tuyệt vời, xem cách sử dụng"
-  },
-  "m3u8DLTips": {
-    "message": "Công cụ tải m3u8 và mpd bên thứ ba tuyệt vời, xem cách sử dụng"
   },
   "invoke": {
     "message": "Gọi"
@@ -1219,17 +1197,8 @@
   "m3u8Url": {
     "message": "URL M3U8"
   },
-  "nextLevelTip": {
-    "message": "Tệp M3U8 này lồng nhiều tệp M3U8 khác."
-  },
-  "multipleAudiosTip": {
-    "message": "Tệp M3U8 này lồng nhiều luồng âm thanh"
-  },
   "multipleSubtitles": {
     "message": "Đa phụ đề"
-  },
-  "multipleSubtitlesTip": {
-    "message": "Tệp M3U8 này lồng nhiều phụ đề."
   },
   "possibleKey": {
     "message": "Tìm thấy khóa khả thi"

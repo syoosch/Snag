@@ -16,19 +16,19 @@
 </head>
 
 <body class="popupBody">
-  <div class="Tabs">
-    <div id="currentTab" class="TabButton flex Active" title="Current Page">
+  <div class="Tabs" role="group">
+    <button type="button" aria-pressed="true" id="currentTab" class="TabButton flex Active" title="Current Page">
       <span data-i18n-outer="currentPage"></span>
-      <div id="quantity"></div>
-    </div>
-    <div id="allTab" class="TabButton flex" title="Other Pages">
+      <span class="quantity"></span>
+    </button>
+    <button type="button" aria-pressed="false" id="allTab" class="TabButton flex" title="Other Pages">
       <span data-i18n-outer="otherPage"></span>
-      <div id="quantity"></div>
-    </div>
-    <div id="otherTab" class="TabButton" data-i18n="playbackTitle"></div>
-    <div id="maybeKeyTab" class="TabButton hide" title="Possible Key">
+      <span class="quantity"></span>
+    </button>
+    <button type="button" aria-pressed="false" id="otherTab" class="TabButton" data-i18n="playbackTitle"></button>
+    <button type="button" aria-pressed="false" id="maybeKeyTab" class="TabButton hide" title="Possible Key">
       <span data-i18n-outer="possibleKey"></span>
-    </div>
+    </button>
   </div>
   <div id="Tips" data-i18n="loadingData">
   </div>

@@ -144,6 +144,25 @@ async function fetchPart(file,part,signal) {
         } finally { if (rule) await bridge('release',{id:rule}); }
     });
 }
+async function sendImagePreview({token,file}) {
+    if (!/^[a-f\d-]{36}$/.test(token) || file?.kind!=='image') throw new Error('mediaBadFile');
+    const channel = new BroadcastChannel('snag-image-'+token), controller=new AbortController();
+    const timer=setTimeout(()=>controller.abort(),25000), signal=controller.signal;
+    try {
+        await new Promise((resolve,reject)=>{
+            signal.addEventListener('abort',()=>reject(new Error('mediaUnavailable')),{once:true});
+            channel.onmessage=e=>{
+                if (e.data==='cancel') controller.abort();
+                if (e.data==='read') resolve();
+            };
+            channel.postMessage('ready');
+        });
+        const response=await fetchPart(file,{url:file.url},signal);
+        const type=(response.headers.get('content-type') || '').split(';')[0].toLowerCase();
+        if (/^(?:text\/html|application\/json)/.test(type)) throw new Error('mediaBadFile');
+        channel.postMessage(await response.blob());
+    } finally { clearTimeout(timer); controller.abort(); channel.close(); }
+}
 async function readList(file,signal,activity) {
     const response = await fetchPart(file,{url:file.url},signal);
     const reader = response.body.getReader(), decoder = new TextDecoder();
@@ -179,6 +198,12 @@ async function appendPart(job,index,track,part,out,signal,activity) {
         const response = await fetchPart(track,{...part,range},signal);
         const reader = response.body.getReader();
         try {
+            if (track.imageVersion) {
+                const mime=(response.headers.get('content-type') || '').split(';')[0].toLowerCase();
+                if (mime && !mime.startsWith('image/') && mime!=='application/octet-stream') throw sourceError('mediaUnexpectedResponse');
+                track.mime=mime;
+                track.ext=SnagFormat.extension({type:mime,url:response.url}) || track.ext;
+            }
             if (job.plan.copy && !track.ext) track.ext = SnagFormat.extension({type:response.headers.get('content-type'),url:response.url});
             if (['video','audio'].includes(track.kind) && /^(text\/html|application\/json)\b/i.test(response.headers.get('content-type') || '')) throw sourceError('mediaUnexpectedResponse');
             const cr = /^bytes (\d+)-(\d+)\/(\d+|\*)$/i.exec(response.headers.get('content-range') || '');
@@ -431,6 +456,21 @@ async function receive(job,index,track,signal,abortParts,keys = new Map()) {
         throw error;
     }
 }
+async function receivedImage(file,attempt,signal) {
+    const prefix=new Uint8Array(await file.slice(0,512).arrayBuffer());
+    const tag=String.fromCharCode(...prefix);
+    if (!file.size || /^\s*(?:<!doctype\s+html|<html\b|<head\b|<body\b|[\[{])/i.test(tag)) throw sourceError('mediaUnexpectedResponse');
+    const mime=SnagFormat.imageMime(prefix) || attempt.mime;
+    const ext=SnagFormat.extension({type:mime,ext:attempt.ext});
+    if (attempt.upgrade && (!ext || /^(?:png|jpe?g|webp|gif|avif|bmp|ico)$/i.test(ext))) {
+        // DOM image decoding can wait for a visible frame in an offscreen document.
+        try {
+            const bitmap=await createImageBitmap(file.slice(0,file.size,mime),{resizeWidth:1,resizeHeight:1});
+            bitmap.close();
+        } catch { signal.throwIfAborted(); throw sourceError('mediaUnexpectedResponse'); }
+    }
+    return {ext:ext || 'bin',type:mime?.startsWith('image/') ? mime : ''};
+}
 function runCodec(message,signal) {
     signal.throwIfAborted();
     return new Promise((resolve,reject) => {
@@ -444,6 +484,24 @@ function runCodec(message,signal) {
     });
 }
 async function receiveTrack(job,index,track,signal,abortParts) {
+    if (track.imageVersions?.length) {
+        let failure;
+        for (const file of track.imageVersions) {
+            const attempt={...file,imageVersion:true,parts:[{url:file.url}]};
+            try {
+                await receive(job,index,attempt,signal,abortParts);
+                const actual=await receivedImage(await job.ready[index].getFile(),attempt,signal);
+                track.ext=actual.ext;
+                track.imageResult={url:file.url,type:actual.type};
+                return;
+            } catch (error) {
+                job.ready[index]=null;
+                if (signal.aborted || error.message!=='mediaSourceFailed') throw error;
+                failure=error;
+            }
+        }
+        throw failure;
+    }
     const keys = new Map();
     try {
         if (track.playlist && !job.totalParts) await retryPart(signal,() => receive(job,index,track,signal,abortParts,keys));
@@ -550,7 +608,7 @@ function outputName(name,ext) {
     const input = String(name || 'media');
     const lastExtension = /\.([a-z0-9]{1,8})$/i.exec(input)?.[1];
     const replaceExtension = lastExtension && (lastExtension.toLowerCase() === suffix.toLowerCase() ||
-        /^(mp4|m4[avs]|webm|mov|mkv|mp3|flac|aac|wav|ogg|ts|m3u8|mpd)$/i.test(lastExtension));
+        /^(mp4|m4[avs]|webm|mov|mkv|mp3|flac|aac|wav|ogg|ts|m3u8|mpd|jpe?g|webp|avif|png|gif|svg|ico|bmp|tiff?|jxl|heic)$/i.test(lastExtension));
     let stem = (replaceExtension ? input.slice(0,-lastExtension.length-1) : input)
         .replace(/[<>:"/\\|?*\u0000-\u001f]/g,'_').trim().slice(0,145).replace(/[\s.]+$/,'') || 'media';
     if (/^(?:con|prn|aux|nul|com\d|lpt\d)(?:\.|$)/i.test(stem)) stem = '_' + stem;
@@ -648,6 +706,7 @@ async function processJob(job) {
         const outputFile = result.output instanceof Blob ? result.output : await result.output.getFile();
         await save(job,outputFile,outputName(req.title,result.ext),signal);
         job.result = {size:outputFile.size,ext:result.ext,codec:result.codec};
+        if (job.plan?.tracks?.[0]?.imageResult) job.result.image=job.plan.tracks[0].imageResult;
         await discard(job);
         job.state = 'done'; job.expires = Date.now() + retention;
         for (const tab of job.legacyTabs || []) MediaLegacy.receipt(tab,null,'done');
@@ -711,7 +770,7 @@ function enqueue(job) {
     return view(job);
 }
 function activeCopy(request) {
-    return [...jobs.values()].find(j => j.tabId === request.tabId && j.key === request.key && j.mode === request.mode &&
+    return [...jobs.values()].find(j => j.tabId === request.tabId && j.key === request.key && j.mode === request.mode && j.request?.imageBatch === request.imageBatch &&
         (j.task || j.state === 'queued'));
 }
 async function command(m) {
@@ -721,6 +780,7 @@ async function command(m) {
     if (m.op === 'legacy') return MediaLegacy.receive(m.data);
     if (m.op === 'list') return [...jobs.values()].map(view).concat(BiliBatches.views());
     if (m.op === 'catalog') return BiliAPI.catalog(m.request);
+    if (m.op === 'imagePreview') return sendImagePreview(m.request);
     if (m.op === 'batchStart') return BiliBatches.start(m.request);
     if (m.op === 'batchControl') return BiliBatches.control(m);
     if (m.op === 'start') {
@@ -745,7 +805,7 @@ async function command(m) {
         }
         const destination = req && await SnagFolders.resolve(req.destination);
         if (jobs.get(m.id) !== job || job.state !== 'failed' || job.expires <= Date.now()) return;
-        const duplicate = activeCopy(job);
+        const duplicate = activeCopy(job.request);
         if (duplicate) return view(duplicate);
         if (req && !job.ready.some(Boolean)) {
             job.request = {...req,destination};

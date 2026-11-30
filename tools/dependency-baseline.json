@@ -26,8 +26,17 @@
       "space.bilibili.com",
       "www.bilibili.com"
     ],
+    "js/bili-catalog.js": [
+      "hdslb.com"
+    ],
     "js/bili-playback.js": [
       "api.bilibili.com"
+    ],
+    "js/image-sources.js": [
+      "abs.twimg.com",
+      "hdslb.com",
+      "i.pximg.net",
+      "pbs.twimg.com"
     ],
     "js/init.js": [
       "127.0.0.1",

@@ -33,6 +33,16 @@ globalThis.SnagFormat = (() => {
         'application/vnd.oasis.opendocument.text':'odt','application/vnd.oasis.opendocument.spreadsheet':'ods',
         'application/vnd.oasis.opendocument.presentation':'odp'
     };
+    function imageMime(prefix) {
+        const tag=String.fromCharCode(...prefix.subarray(0,512));
+        if (tag.startsWith('\x89PNG\r\n\x1a\n')) return 'image/png';
+        if (tag.startsWith('\xff\xd8\xff')) return 'image/jpeg';
+        if (/^GIF8[79]a/.test(tag)) return 'image/gif';
+        if (tag.startsWith('RIFF') && tag.slice(8,12)==='WEBP') return 'image/webp';
+        if (tag.slice(4,8)==='ftyp' && /^(avif|avis)$/.test(tag.slice(8,12))) return 'image/avif';
+        if (/^\s*(?:<\?xml[^>]*>\s*)?<svg[\s>]/i.test(tag)) return 'image/svg+xml';
+        return '';
+    }
     function extension(record) {
         const mime = (record.type || '').split(';')[0].toLowerCase().trim();
         let suffix = String(record.ext || '').toLowerCase();
@@ -175,5 +185,5 @@ globalThis.SnagFormat = (() => {
         const bytes = data.subarray(0,probeLimit);
         return mp4Codec(bytes) || tsCodec(bytes);
     }
-    return {codec,extension,segmentSample,rememberTransfer,probeLimit,probeCodec};
+    return {codec,extension,imageMime,segmentSample,rememberTransfer,probeLimit,probeCodec};
 })();

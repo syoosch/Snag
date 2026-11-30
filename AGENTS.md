@@ -11,6 +11,7 @@ Snag 是基于猫抓开发的 Manifest V3 浏览器扩展。侧栏可以识别�
 | `E:\Codex\Download\Snag-release` | 用户保留的 GitHub 最新正式发布版，用于和开发版并排比较。日常开发、打包和测试只读这个目录。 |
 
 - 手工验证开发版时，在扩展管理页按加载路径选中 `Snag` 并重新加载。对比两个版本时，在同一网页上执行相同的步骤。
+- 一批小修复或体验改进完成后，直接递增补丁版本号，同步更新 `manifest.json`、`manifest.firefox.json` 和 `CHANGELOG.md`。
 - 只有用户明确要求更新发布基准时，才更新 `Snag-release`。从正式 Release 的 Assets 取 ZIP，核对版本、SHA-256 和解压后的文件。[GitHub 最新正式版](https://github.com/syoosch/Snag/releases/latest)
 
 ## 代码入口
@@ -22,8 +23,10 @@ Snag 是基于猫抓开发的 Manifest V3 浏览器扩展。侧栏可以识别�
 
 ## 修改与验证
 
-- 从[开发指南的测试索引](CONTRIBUTING.md#按改动选择测试)选择相关脚本。浏览器测试使用本地样片和独立临时配置。打包运行 `python tools/package.py`，它会先执行依赖检查，再输出 ZIP 到 `dist`。
+- 日常改动按[开发指南的测试索引](CONTRIBUTING.md#按改动选择测试)运行相关测试。只有发布验收需要、专项测试无法覆盖改动影响或用户明确要求时，才跑全量测试。
+- 浏览器测试使用本地样片和独立临时配置。打包运行 `python tools/package.py`，它会先执行依赖检查，再输出 ZIP 到 `dist`。
 - 侧栏卡片区分「网页播放的画质」与「用户选定的下载画质」。大小估算保留「约」，只有可用版本才提供下载。调整卡片时，用窄栏和宽栏检查文字与菜单。
 - 音画合并和提取使用 `lib/ffmpeg/` 的本地引擎。改动下载流程时，检查完整视频、仅音频、无声视频和相应临时文件的清理，并核对保存的成品。
 - 界面文字沿用 `_locales/` 中的消息。新增文案要有默认英语消息，并核对简体中文界面。旧设置名和临时文件名有迁移用途，修改前参照 `tests/upgrade.js`。
+- 控件名称直接说明用途，较长的操作步骤放在 `docs/usage.md`。界面上的提示用于当前状态、输入要求或需要用户处理的问题。
 - 修改权限、依赖或固定域名时，核对 `node tools/check-dependencies.js` 的差异及[依赖说明](lib/third-party-libraries.md)。

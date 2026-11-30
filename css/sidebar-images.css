@@ -1,0 +1,38 @@
+#image-tools {display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+#image-tools :is(select,button) {max-width:100%;min-height:30px;font-size:var(--type-caption);padding:4px 7px}
+#small-images {padding:9px 10px;border:1px solid var(--line);border-radius:9px;background:var(--card)}
+#small-image-cards {display:grid;gap:8px;margin-top:8px}
+#cards.image-grid,#small-image-cards.image-grid {grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
+@media(min-width:510px) {#cards.image-grid,#small-image-cards.image-grid {grid-template-columns:repeat(3,minmax(0,1fr))}}
+.image-view .resource {position:relative;gap:6px;padding:7px;border-radius:var(--radius-panel)}
+.image-view .resource .file-meta {display:none}
+.image-view .resource h3 {font-size:var(--type-control);text-overflow:ellipsis;white-space:nowrap;overflow:hidden}
+.image-summary,.image-view .resource-context {display:none}
+.image-view .image-summary:not(:empty) {display:flex;flex-wrap:wrap;align-items:baseline;gap:0 .65em;color:var(--muted);font-size:var(--type-caption);line-height:1.4;font-variant-numeric:tabular-nums}
+.image-summary span {white-space:nowrap}
+.image-view .caption {gap:2px}
+.image-view .card-body {grid-template-columns:minmax(60px,26%) minmax(0,1fr);gap:5px}
+.image-grid .resource {grid-template-rows:1fr auto;align-items:start}
+.image-grid .card-body {grid-template-columns:minmax(0,1fr);align-items:start;align-content:start}
+.image-grid .card-footer {display:grid;align-content:start;gap:inherit;min-width:0}
+.image-grid .action-row {align-items:baseline}
+/* Cards in each gallery row share the height of the caption area, even when one has extra text. */
+@supports (grid-template-rows:subgrid) {
+    .image-grid .resource {grid-row:span 2;grid-template-rows:subgrid}
+}
+.resource[data-kind=image] .thumb,.resource[data-kind=image] .thumb img,.image-preview {background-color:#e3e5e9;background-image:repeating-conic-gradient(#d2d5dc 0 25%,transparent 0 50%);background-size:12px 12px}
+@media(prefers-color-scheme:dark) {.resource[data-kind=image] .thumb,.resource[data-kind=image] .thumb img,.image-preview {background-color:#494b52;background-image:repeating-conic-gradient(#5c5e66 0 25%,transparent 0 50%)}}
+.resource[data-kind=image] .thumb {cursor:pointer}
+.image-view .thumb {aspect-ratio:3/2;max-height:155px}
+.image-view .action-row {gap:3px;align-items:center}
+.image-view .card-footer > .action-row {flex-wrap:wrap}
+.image-view .action-row button {min-height:30px;padding:3px 6px;font-size:var(--type-caption);white-space:normal}
+.image-grid .action-row :is(.locate,.toggle-details) {width:28px;min-height:30px;padding:3px;border:0;background:transparent;color:var(--muted)}
+.image-grid .action-row :is(.locate,.toggle-details):hover {background:var(--hover);color:var(--text)}
+.image-grid .action-row .toggle-details[aria-expanded=true] {background:var(--tint);color:var(--accent)}
+.image-grid .action-row :is(.locate,.toggle-details) span {position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden;white-space:nowrap}
+.image-view .action-row .locate:disabled {display:none}
+.image-view .resource:has(.check:checked) {outline:2px solid var(--accent);outline-offset:-2px}
+.image-grid .resource:has(.details:not([hidden])) {grid-column:1/-1}
+.image-preview {width:100%;object-fit:contain;border-radius:7px}
+#image-folder-option {margin-right:0}

@@ -1,3 +1,11 @@
+function excludedCaptureUrl(url) {
+    return G.Regex.some(rule => {
+        if (!rule.state || !rule.blackList) return false;
+        rule.regex.lastIndex = 0;
+        return rule.regex.test(url);
+    });
+}
+
 /**
  * 小于10的数字前面加0
  * @param {Number} date 

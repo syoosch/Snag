@@ -9,7 +9,6 @@
   "folderPick": {"message":"Choose or change folder"},
   "folderGrant": {"message":"Allow writing"},
   "folderReset": {"message":"Use default folder"},
-  "folderSystemHint": {"message":"For a local folder, choose an ordinary folder such as one you created. The browser restricts system folders."},
   "folderReady": {"message":"Can save to $folder$","placeholders":{"folder":{"content":"$1"}}},
   "folderNeedsGrant": {"message":"Allow writing to $folder$ for this session.","placeholders":{"folder":{"content":"$1"}}},
   "folderUnsupported": {"message":"This browser supports the browser download folder."},
@@ -31,17 +30,16 @@
   "batchNew": {"message":"The page has changed. Open its list"},
   "batchSearch": {"message":"Search titles or numbers"},
   "batchClearSearch": {"message":"Clear search"},
-  "batchRange": {"message":"Range (1–20, 25, 30–)"},
-  "batchApply": {"message":"Apply range"},
   "batchFrom": {"message":"From current episode"},
   "batchInvert": {"message":"Invert selection"},
   "batchClear": {"message":"Clear selection"},
   "batchSelectVisible": {"message":"Select all ($count$)","placeholders":{"count":{"content":"$1"}}},
-  "batchBadRange": {"message":"Invalid range “$piece$”. Use numbers from 1 to $max$.","placeholders":{"piece":{"content":"$1"},"max":{"content":"$2"}}},
   "batchEmpty": {"message":"No episodes to show"},
   "batchCurrent": {"message":"Current"},
   "batchVip": {"message":"Member"},
   "batchInvalid": {"message":"Unavailable"},
+  "batchVideoCount": {"message":"$count$ video","placeholders":{"count":{"content":"$1"}}},
+  "batchPartCount": {"message":"$count$ bölüm","placeholders":{"count":{"content":"$1"}}},
   "batchExpandParts": {"message":"Show parts"},
   "batchNext": {"message":"Next page"},
   "batchLoadAll": {"message":"Load all"},
@@ -601,6 +599,7 @@
   "sideNoPreview": {
     "message": "No preview"
   },
+  "sideCopyLinks": {"message":"Bağlantıları kopyala"},
   "sideCopyLink": {
     "message": "Copy link"
   },
@@ -609,9 +608,6 @@
   },
   "sideFindMore": {
     "message": "Can't find the media?"
-  },
-  "sideFindHint": {
-    "message": "Rescan keeps your playback position. Reload page starts the page again."
   },
   "playbackTitle": {
     "message": "Playback controls"
@@ -720,9 +716,6 @@
   },
   "settingsEditName": {
     "message": "Edit filename template"
-  },
-  "settingsAutoSave": {
-    "message": "Changes are saved automatically."
   },
   "settingsSaved": {
     "message": "Saved"
@@ -976,17 +969,8 @@
   "noMatch": {
     "message": "Eşleşme Yok"
   },
-  "blockResourceTip": {
-    "message": "Görünmesini istemediğiniz kaynakları engelleyin"
-  },
   "regexSuffixTip": {
     "message": "Elde edilen URL'ye bir ek atayın. Boş bırakılabilir ve ek otomatik olarak kesilecektir (birçok dosyanın eki yoktur)"
-  },
-  "regexTip": {
-    "message": "Düzenli ifadeler çok kaynak tüketir, gerekmedikçe dikkatli kullanın"
-  },
-  "copyTip": {
-    "message": "Üçüncü taraf uygulamalar kullanmanın kolaylığı için, kopya düğmesi tarafından panoya yazılan içeriği özelleştirin"
   },
   "replaceKeywordList": {
     "message": "Anahtar Kelime Listesini Değiştir"
@@ -1002,12 +986,6 @@
   },
   "address": {
     "message": "Adres"
-  },
-  "aria2Tip": {
-    "message": "Mükemmel bir indirme aracı, kullanımı öğrenin"
-  },
-  "m3u8DLTips": {
-    "message": "Mükemmel bir üçüncü taraf m3u8 ve mpd indirme aracı, kullanımı öğrenin"
   },
   "invoke": {
     "message": "Çağır"
@@ -1219,17 +1197,8 @@
   "m3u8Url": {
     "message": "m3u8 URL'si"
   },
-  "nextLevelTip": {
-    "message": "Bu M3U8 dosyası birden fazla M3U8 dosyasını iç içe yerleştirir."
-  },
-  "multipleAudiosTip": {
-    "message": "Bu M3U8 dosyası birden fazla ses kaydını iç içe yerleştirir"
-  },
   "multipleSubtitles": {
     "message": "Birden Fazla Altyazı"
-  },
-  "multipleSubtitlesTip": {
-    "message": "Bu M3U8 dosyası birden fazla altyazı içeriyor."
   },
   "possibleKey": {
     "message": "Olası anahtarlar bulundu"

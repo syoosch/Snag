@@ -9,7 +9,6 @@
   "folderPick": {"message":"Choose or change folder"},
   "folderGrant": {"message":"Allow writing"},
   "folderReset": {"message":"Use default folder"},
-  "folderSystemHint": {"message":"For a local folder, choose an ordinary folder such as one you created. The browser restricts system folders."},
   "folderReady": {"message":"Can save to $folder$","placeholders":{"folder":{"content":"$1"}}},
   "folderNeedsGrant": {"message":"Allow writing to $folder$ for this session.","placeholders":{"folder":{"content":"$1"}}},
   "folderUnsupported": {"message":"This browser supports the browser download folder."},
@@ -31,17 +30,16 @@
   "batchNew": {"message":"The page has changed. Open its list"},
   "batchSearch": {"message":"Search titles or numbers"},
   "batchClearSearch": {"message":"Clear search"},
-  "batchRange": {"message":"Range (1–20, 25, 30–)"},
-  "batchApply": {"message":"Apply range"},
   "batchFrom": {"message":"From current episode"},
   "batchInvert": {"message":"Invert selection"},
   "batchClear": {"message":"Clear selection"},
   "batchSelectVisible": {"message":"Select all ($count$)","placeholders":{"count":{"content":"$1"}}},
-  "batchBadRange": {"message":"Invalid range “$piece$”. Use numbers from 1 to $max$.","placeholders":{"piece":{"content":"$1"},"max":{"content":"$2"}}},
   "batchEmpty": {"message":"No episodes to show"},
   "batchCurrent": {"message":"Current"},
   "batchVip": {"message":"Member"},
   "batchInvalid": {"message":"Unavailable"},
+  "batchVideoCount": {"message":"動画 $count$ 本","placeholders":{"count":{"content":"$1"}}},
+  "batchPartCount": {"message":"全 $count$ パート","placeholders":{"count":{"content":"$1"}}},
   "batchExpandParts": {"message":"Show parts"},
   "batchNext": {"message":"Next page"},
   "batchLoadAll": {"message":"Load all"},
@@ -601,6 +599,7 @@
   "sideNoPreview": {
     "message": "No preview"
   },
+  "sideCopyLinks": {"message":"リンクをコピー"},
   "sideCopyLink": {
     "message": "Copy link"
   },
@@ -609,9 +608,6 @@
   },
   "sideFindMore": {
     "message": "Can't find the media?"
-  },
-  "sideFindHint": {
-    "message": "Rescan keeps your playback position. Reload page starts the page again."
   },
   "playbackTitle": {
     "message": "Playback controls"
@@ -720,9 +716,6 @@
   },
   "settingsEditName": {
     "message": "Edit filename template"
-  },
-  "settingsAutoSave": {
-    "message": "Changes are saved automatically."
   },
   "settingsSaved": {
     "message": "Saved"
@@ -976,17 +969,8 @@
   "noMatch": {
     "message": "ノーマッチ"
   },
-  "blockResourceTip": {
-    "message": "表示させたくないリソースをブロック"
-  },
   "regexSuffixTip": {
     "message": "取得URLにサフィックス指定 可変自動取得"
-  },
-  "regexTip": {
-    "message": "正規表現はリソース高負荷のため必要時のみ使用"
-  },
-  "copyTip": {
-    "message": "外部アプリ利用のためカスタムコピー内容設定"
   },
   "replaceKeywordList": {
     "message": "置換キーワードリスト"
@@ -1002,12 +986,6 @@
   },
   "address": {
     "message": "アドレス"
-  },
-  "aria2Tip": {
-    "message": "優れたダウンロードツール 使用方法は"
-  },
-  "m3u8DLTips": {
-    "message": "優れたm3u8/mpdダウンロードツール 使用方法は"
   },
   "invoke": {
     "message": "呼び出し"
@@ -1219,17 +1197,8 @@
   "m3u8Url": {
     "message": "m3u8アドレス"
   },
-  "nextLevelTip": {
-    "message": "このm3u8に複数のm3u8がネスト"
-  },
-  "multipleAudiosTip": {
-    "message": "このm3u8に複数の音声がネスト"
-  },
   "multipleSubtitles": {
     "message": "複数の字幕"
-  },
-  "multipleSubtitlesTip": {
-    "message": "このm3u8に複数の字幕がネスト"
   },
   "possibleKey": {
     "message": "キー候補を検出"

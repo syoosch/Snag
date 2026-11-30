@@ -159,11 +159,11 @@ function isMediaRuleId(id) { return id >= mediaRuleBase && id < mediaRuleBase + 
         }
         if (page === toolUrl && m.op === 'warm') { await ensureHost(); return; }
         if (page !== panelUrl) throw new Error('mediaUnavailable');
-        if (!['start','list','cancel','retry','retryFolder','clear','catalog','batchStart','batchControl'].includes(m.op)) throw new Error('mediaUnavailable');
+        if (!['start','list','cancel','retry','retryFolder','clear','catalog','batchStart','batchControl','imagePreview'].includes(m.op)) throw new Error('mediaUnavailable');
         if (m.op === 'list' && !await hasHost() && !creating) return [];
         await ensureHost();
         const command = {op:m.op,id:m.id};
-        if (['start','retry','catalog','batchStart'].includes(m.op)) command.request = m.request;
+        if (['start','retry','catalog','batchStart','imagePreview'].includes(m.op)) command.request = m.request;
         if (m.op === 'retry' && m.browserFallback === true) command.browserFallback = true;
         if (m.op === 'batchControl') Object.assign(command,{action:m.action,key:m.key});
         const result = await send(command);

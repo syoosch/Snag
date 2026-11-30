@@ -3,8 +3,6 @@
     if (document.getElementById("snagRecorder")) { return; }
     const isFirefox = navigator.userAgent.toLowerCase().includes('firefox');
 
-    const buttonStyle = 'style="border:solid 1px #000;margin:2px;padding:2px;background:#fff;border-radius:4px;border:solid 1px #c7c7c780;color:#000;"';
-    const checkboxStyle = 'style="-webkit-appearance: auto;"';
 
     const Snag = document.createElement("div");
     Snag.setAttribute("id", "snagRecorder");
@@ -13,8 +11,8 @@
         <div id="tips"></div>
         <span data-i18n="selectVideo">选择视频</span> <select id="videoList" style="max-width: 200px;"></select>
         <span data-i18n="recordEncoding">录制编码</span> <select id="mimeTypeList" style="max-width: 200px;"></select>
-        <label><input type="checkbox" id="ffmpeg" ${checkboxStyle}><span data-i18n="ffmpeg">使用ffmpeg转码</span></label>
-        <label><input type="checkbox" id="autoSave1"} ${checkboxStyle}><span data-i18n="save1hour">1小时保存一次</span></label>
+        <label><input type="checkbox" id="ffmpeg"><span data-i18n="ffmpeg">使用ffmpeg转码</span></label>
+        <label><input type="checkbox" id="autoSave1"><span data-i18n="save1hour">1小时保存一次</span></label>
         <label>
             <select id="videoBits">
                 <option value="2500000" data-i18n="videoBits">视频码率</option>
@@ -37,37 +35,20 @@
             </select>
         </label>
         <div>
-            <button id="getVideo" ${buttonStyle} data-i18n="readVideo">读取视频</button>
-            <button id="start" ${buttonStyle} data-i18n="startRecording">开始录制</button>
-            <button id="stop" ${buttonStyle} data-i18n="stopRecording">停止录制</button>
-            <button id="hide" ${buttonStyle} data-i18n="hide">隐藏</button>
-            <button id="close" ${buttonStyle} data-i18n="close">关闭</button>
+            <button id="getVideo" data-i18n="readVideo">读取视频</button>
+            <button id="start" data-i18n="startRecording">开始录制</button>
+            <button id="stop" data-i18n="stopRecording">停止录制</button>
+            <button id="hide" data-i18n="hide">隐藏</button>
+            <button id="close" data-i18n="close">关闭</button>
         </div>
     </div>
     `;
-    Snag.style = `
-        position: fixed;
-        z-index: 999999;
-        top: 10%;
-        left: 80%;
-        background: rgb(255 255 255 / 85%);
-        border: solid 1px #c7c7c7;
-        border-radius: 4px;
-        color: rgb(26, 115, 232);
-        padding: 5px 5px 5px 5px;
-        font-size: 12px;
-        font-family: "Microsoft YaHei", "Helvetica", "Arial", sans-serif;
-        user-select: none;
-        display: flex;
-        align-items: flex-start;
-        justify-content: space-evenly;
-        flex-direction: column;
-        line-height: 20px;`;
 
     // 创建 Shadow DOM 放入Snag
     const divShadow = document.createElement('div');
     const shadowRoot = divShadow.attachShadow({ mode: 'closed' });
     shadowRoot.appendChild(Snag);
+    setupSnagPanel(Snag,"snagRecorderContent");
     // 页面插入Shadow DOM
     document.getElementsByTagName('html')[0].appendChild(divShadow);
 
@@ -82,19 +63,6 @@
     let recorder = {};
     let option = { mimeType: 'video/webm;codecs=vp9,opus' };
 
-    Snag.querySelector("#hide").addEventListener('click', function (event) {
-        const content = Snag.querySelector("#snagRecorderContent").style;
-        if (content.display === "none") {
-            content.display = "flex";
-            Snag.style.opacity = "";
-        } else {
-            content.display = "none";
-            Snag.style.opacity = "0.5";
-        }
-    });
-    Snag.querySelector("img").addEventListener('click', function (event) {
-        Snag.querySelector("#hide").click();
-    });
 
     Snag.querySelector("#close").addEventListener('click', function (event) {
         recorder?.state && recorder.stop();
@@ -306,21 +274,6 @@
         }
     }
 
-    // #region 移动逻辑
-    let x, y;
-    function move(event) {
-        Snag.style.left = event.pageX - x + 'px';
-        Snag.style.top = event.pageY - y + 'px';
-    }
-    Snag.addEventListener('mousedown', function (event) {
-        x = event.pageX - Snag.offsetLeft;
-        y = event.pageY - Snag.offsetTop;
-        document.addEventListener('mousemove', move);
-        document.addEventListener('mouseup', function () {
-            document.removeEventListener('mousemove', move);
-        });
-    });
-    // #endregion 移动逻辑
 
     // i18n
     if (window.SnagI18n && Snag) {

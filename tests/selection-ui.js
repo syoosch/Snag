@@ -48,6 +48,8 @@ test('选择菜单与文件选中状态',async t => {
             return true;
         }
         if (url.pathname==='/other') return html(res,'<script>document.title="这是一个很长的网页标题".repeat(12)</script>');
+        if (url.pathname==='/shapes') return html(res,['quality-360','square','portrait']
+            .map(name=>'<video muted preload="metadata" src="/'+name+'.mp4"></video>').join(''));
         if (url.pathname==='/watch') return html(res,`<script>document.title="高清动态测试片"</script>
             <video aria-label="高清动态测试片" muted autoplay loop>
                 <source src="/quality-1080p60.mp4" label="1080p60" type='video/mp4; codecs="avc1.64002a"'>
@@ -161,12 +163,43 @@ test('选择菜单与文件选中状态',async t => {
     await key(settings,'Escape','Escape',27);
     t.check('顶部换网页和设置分类均可从菜单直接选择',true);
 
-    const preview = await browser.open(browser.url('preview.html?tabId='+tab));
+    const shapes = await browser.open(site.origin+'/shapes');
+    await wait(shapes,'[...document.querySelectorAll("video")].every(v=>v.videoHeight>0)','three local videos loaded');
+    const preview = await browser.open(browser.url('preview.html?tabId='+await browser.tabId('/shapes')));
     await wait(preview,'document.querySelector(".file-name")?.offsetWidth','captured file in preview');
     await clickElement(preview,'.file-name');
     assert.ok(await preview.eval('getComputedStyle(document.querySelector(".file-item.selected .file-name"),"::before").content.includes("✓")'));
     await clickElement(preview,'.file-name');
     assert.equal(await preview.eval('document.querySelector(".file-item").classList.contains("selected")'),false);
+    await preview.eval('document.querySelector(".file-name").focus()');
+    await key(preview,' ','Space',32);
+    assert.ok(await preview.eval('document.activeElement.getAttribute("aria-pressed")==="true"'));
+    await wait(preview,'document.querySelectorAll(".preview-trigger video").length===3','all three video thumbnails');
+    for (const width of [320,1000]) {
+        await preview.send('Emulation.setDeviceMetricsOverride',{width,height:760,deviceScaleFactor:1,mobile:false});
+        const layout = await preview.eval(`[...document.querySelectorAll('.preview-trigger video')].map(video=>{
+            const card=video.closest('.file-item'), trigger=video.parentElement, box=video.getBoundingClientRect();
+            const area=trigger.parentElement.getBoundingClientRect(), file=card.querySelector('.bottom-row').getBoundingClientRect();
+            const actions=card.querySelector('.actions').getBoundingClientRect(), bounds=card.getBoundingClientRect();
+            return {shape:video.videoWidth+'x'+video.videoHeight, fits:box.height>0 && area.height<=151 &&
+                box.left>=area.left-1 && box.right<=area.right+1 && box.top>=area.top-1 && box.bottom<=area.bottom+1 &&
+                Math.abs(box.width-box.height*video.videoWidth/video.videoHeight)<=1 &&
+                trigger.getBoundingClientRect().bottom<=file.top+1 && file.bottom<=actions.top+1 && actions.bottom<=bounds.bottom+1};
+        })`);
+        assert.deepEqual(layout.map(r=>r.shape).sort(),['360x360','360x640','640x360']);
+        assert.ok(layout.every(r=>r.fits),'video thumbnails and actions at '+width+'px: '+JSON.stringify(layout));
+    }
+    const portrait = '.preview-trigger:has(video[src$="/portrait.mp4"])';
+    await clickElement(preview,portrait);
+    await wait(preview,'document.querySelector(".play-container").matches(":modal") && document.querySelector("#video-player").videoHeight===640','portrait opens on click');
+    await clickElement(preview,'#video-close');
+    await wait(preview,'document.activeElement.matches('+JSON.stringify(portrait)+')','click returns focus to thumbnail');
+    await key(preview,'Enter','Enter',13);
+    await wait(preview,'document.querySelector(".play-container").matches(":modal")','keyboard opened file preview');
+    await key(preview,'Escape','Escape',27);
+    await wait(preview,'!document.querySelector("dialog[open]") && document.activeElement.matches(".preview-trigger")','preview returns focus to the file');
+    assert.ok(await preview.eval('[...document.querySelectorAll(".file-item .actions button")].every(b=>b.getAttribute("aria-label"))'));
+    t.check('横屏、方形、9:16 竖屏视频保持比例，文件信息和操作可见，点击或按 Enter 预览、关闭后焦点回到缩略图',true);
 
     const parts = await browser.open(browser.url('m3u8.html?'+new URLSearchParams({url:site.origin+'/parts.m3u8',tabId:tab})));
     await wait(parts,'document.querySelector("#mediaList .media-item.selected")','parsed local segment list');

@@ -54,16 +54,16 @@ h1 {
     justify-content: center;
     align-items: center;
     gap: 10px;
-    border-radius: 8px;
+    border-radius: var(--radius-control);
     text-decoration: none;
     font-weight: 650;
 }
-.primary { border: 0; padding: 13px 18px; background: var(--brand-ink); color: #fff; font-size: 16px; }
-.primary:hover { background: var(--accent); }
+.primary { border: 0; padding: 13px 18px; background: var(--accent); color: var(--on-accent); font-size: 16px; }
+.primary:hover { background: var(--accent-hover); }
 .primary svg, .sample-save svg { fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; stroke-width: 1.8; }
 .note { margin-top: 12px; color: var(--muted); font-size: 13px; }
 
-.sample { overflow: hidden; border: 1px solid var(--line); border-radius: 16px; background: var(--card); box-shadow: var(--shadow); }
+.sample { overflow: hidden; border: 1px solid var(--line); border-radius: var(--radius-panel); background: var(--card); box-shadow: var(--shadow); }
 .sample-stage {
     display: grid;
     place-items: center;
@@ -126,8 +126,6 @@ footer {
     .fine-print { flex: auto; }
 }
 @media (prefers-color-scheme: dark) {
-    .primary { background: var(--accent); color: var(--on-accent); }
-    .primary:hover { background: var(--accent-hover); }
     .sample-stage { background-color: #3a3953; background-image: radial-gradient(#555570 .85px, transparent 1px); }
     .viewfinder { --corner: #b6b2d1; }
 }

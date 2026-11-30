@@ -11,7 +11,10 @@ const check = async (s,expression,why) => assert.ok(await until(()=>s.eval(expre
 async function checkContrast(panel,selectors) {
     for (const theme of ['light','dark']) {
         await panel.send('Emulation.setEmulatedMedia',{features:[{name:'prefers-color-scheme',value:theme}]});
-        const ratios = await call(panel,selectors=>{
+        const ratios = await call(panel,async selectors=>{
+            await new Promise(requestAnimationFrame);
+            const transitions = selectors.flatMap(s=>document.querySelector(s)?.getAnimations() || []).filter(a=>a instanceof CSSTransition);
+            await Promise.all(transitions.map(a=>a.finished.catch(()=>{})));
             function luminance(color) {
                 const [r,g,b] = color.match(/[\d.]+/g).slice(0,3).map(value=>{
                     const c = Number(value)/255;

@@ -364,10 +364,11 @@ function observeSegmentTransfer(data) {
 
 // Page discoveries have no network request ID. Use the same capture rules without triggering auto-download.
 function sidebarPageFile(file, tabId, checkSize) {
-    if (!/^https?:\/\//i.test(file?.url)) return null;
+    const inline=!checkSize && file?.inline && /^data:image\/[\w.+-]+;base64,/i.test(file.url);
+    if (!inline && !/^https?:\/\//i.test(file?.url)) return null;
     try {
         const url = new URL(file.url);
-        const [name, ext] = fileNameParse(url.pathname);
+        const [name, ext] = inline ? [file.name,SnagFormat.extension({type:file.type})] : fileNameParse(url.pathname);
         const type = file.type || fileMimeHints.get(ext) || (["video","audio","image"].includes(file.kind) ? file.kind + "/*" : "");
         const size = file.size;
         const accepted = CheckExtension(ext, size) || (type && CheckType(type, size));
@@ -376,12 +377,8 @@ function sidebarPageFile(file, tabId, checkSize) {
             const rule = G.Ext.get(ext) || G.Type.get(type.split("/")[0] + "/*") || G.Type.get(type);
             if (Number(rule?.size) > 0) return null;
         }
-        if (G.Regex.some(rule => {
-            if (!rule.state || !rule.blackList) return false;
-            rule.regex.lastIndex = 0;
-            return rule.regex.test(url.href);
-        })) return null;
-        return { name, ext, url:url.href, type, size, tabId, fromPage:true };
+        if (excludedCaptureUrl(url.href)) return null;
+        return { name, ext, url:url.href, type, responseType:file.type, size, tabId, fromPage:true,inline:inline || undefined };
     } catch { return null; }
 }
 

@@ -15,6 +15,16 @@ Snag 是一个采用 Manifest V3 的浏览器扩展。仓库根目录就是可�
 
 设置从 [options.html](options.html) 进入，对应 [js/options.js](js/options.js)。首次安装和使用指南共用 [install.html](install.html)。界面文本在 [_locales/](_locales/) 中，英语是浏览器清单的默认语言。
 
+## 界面设计约定
+
+- [基础样式](css/brand.css) 定义浅色、深色、字号、间距、圆角、键盘焦点和动效。扩展页面直接引用它，旧工具页经 [公共样式](css/public.css) 引入。网页捕捉面板在独立的 Shadow DOM 中使用[浮窗样式](catch-script/panel.js)，控件只作用于面板内部。
+- 正文用系统界面字体，侧栏标题 19–22 px，资源名 14 px，次要信息 12–13 px。时长、尺寸与数量使用等宽数字。资源卡内使用 8 px 间距，鼠标操作区至少 24 px。
+- 多选框锚定封面或无封面卡片的标题区，保留可访问名称。媒体任务进度与取消、打开文件夹共用状态区。在窄栏与宽栏核对进入多选、下载及完成时的卡片高度和主要操作位置。
+- 每个操作区突出一个主要动作。次要动作使用中性描边或文字按钮。空间紧张的画廊可用图标按钮，并保留本地化的可访问名称、悬停标题和键盘焦点。
+- 悬停用中性底色，勾选保留复选框，当前播放带文字标记。长列表独立滚动，顶部的搜索与底部的目标目录、提交操作始终可达。更新选中状态时保留当前焦点和滚动位置。
+- 按钮、开关的反馈使用 120 ms，菜单和设置面板的出现使用 160 ms。列表勾选立即生效。系统启用减少动态效果时，直接显示最终状态。
+- 复核至少包含 320 px 侧栏、宽栏、深浅主题以及 Tab、空格和 Esc。扩展页使用随包的视觉资源和系统字体。
+
 ## 在本机运行
 
 1. 克隆仓库，在 Edge 的 `edge://extensions` 打开开发人员模式，选择 **加载解压缩的扩展**，指向仓库根目录。Chrome 的入口是 `chrome://extensions`。
@@ -33,8 +43,10 @@ python tools/package.py
 
 | 改动位置 | 适合先跑的测试 |
 | --- | --- |
+| 公共界面、选集操作和独立工具布局 | `node tests/interface.js`、`node tests/selection-ui.js` |
 | 安装、设置、升级 | `node tests/welcome.js`、`node tests/controls-settings.js`、`node tests/upgrade.js` |
 | 资源列表、网页定位、画质和编码选择 | `node tests/sidebar.js`、`node tests/sidebar-quality.js`、`node tests/selection-ui.js` |
+| 图片画廊、网页背景与封面、原图回退和按页保存 | `node tests/images-gallery.js`、`node tests/images-responsive.js`、`node tests/images-originals.js`。本地样本验证响应式像素、视口外筛选、动态背景与批量授权，回环服务器核实来源标头和保存字节。 |
 | B 站连播、稍后再看、收藏夹、合集和番剧 | `node tests/bili-autoplay.js`、`node tests/bili-lists.js`、`node tests/bili-episodes.js` |
 | 保存位置、B 站选集工作台与离屏批次 | `node tests/save-folders.js`、`node tests/bili-batch-catalog.js`、`node tests/bili-batch-engine.js` |
 | YouTube 分段 | `node tests/youtube-segments.js` |

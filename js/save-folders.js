@@ -34,6 +34,12 @@ globalThis.SnagFolders = (() => {
     async function settings() {
         return await record('get','default') || {mode:'browser',relative:''};
     }
+    function displayPath(root,path = '') {
+        return [root,...path.split('/')].filter(Boolean).join(' / ');
+    }
+    function batchPath(path,title,subfolder) {
+        return [relative(path),subfolder && (component(title) || 'Bilibili')].filter(Boolean).join('/');
+    }
     async function configure(config) {
         await record('put','default',{...config,relative:relative(config.relative)});
         const channel = new BroadcastChannel('snag-folder-settings');
@@ -50,6 +56,8 @@ globalThis.SnagFolders = (() => {
         try {
             if (!handle) return false;
             const rw = {mode:'readwrite'};
+            if (ask && navigator.userActivation?.isActive && handle.requestPermission)
+                return await handle.requestPermission(rw) === 'granted';
             return await handle.queryPermission(rw) === 'granted' || ask && await handle.requestPermission(rw) === 'granted';
         } catch { return false; }
     }
@@ -149,5 +157,5 @@ globalThis.SnagFolders = (() => {
             }
         });
     }
-    return {component,relative,settings,configure,pick,permission,share,resolve,issueTicket,takeTicket,filename,write,recoverGranted};
+    return {component,relative,displayPath,batchPath,settings,configure,pick,permission,share,resolve,issueTicket,takeTicket,filename,write,recoverGranted};
 })();

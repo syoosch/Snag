@@ -7,6 +7,7 @@
   <link rel="icon" href="img/brand.svg" type="image/svg+xml">
   <link rel="stylesheet" href="css/brand.css">
   <link rel="stylesheet" href="css/sidebar.css">
+  <link rel="stylesheet" href="css/sidebar-images.css">
   <link rel="stylesheet" href="css/bili-workbench.css">
   <script defer src="js/polyfill.js"></script>
   <script defer src="js/function.js"></script>
@@ -22,6 +23,9 @@
   <script defer src="js/sidebar-player.js"></script>
   <script defer src="js/sidebar-streams.js"></script>
   <script defer src="js/sidebar-catalog.js"></script>
+  <script defer src="js/image-sources.js"></script>
+  <script defer src="js/sidebar-images.js"></script>
+  <script defer src="js/sidebar-image-preview.js"></script>
   <script defer src="js/i18n.js"></script>
   <script defer src="js/save-folders.js"></script>
   <script defer src="js/bili-catalog.js"></script>
@@ -60,7 +64,7 @@
       <div id="filters" class="filters" role="group"></div>
       <button id="multi" class="text-btn" aria-pressed="false" data-i18n="sideMulti"></button>
     </div>
-    <button id="bili-entry" hidden><strong data-i18n="batchChoose"></strong><span></span><b aria-hidden="true">›</b></button>
+    <button id="bili-entry" hidden><svg class="ui-icon" aria-hidden="true"><use href="img/interface.svg#collection"></use></svg><strong data-i18n="batchChoose"></strong><span></span><svg class="ui-icon" aria-hidden="true"><use href="img/interface.svg#chevron"></use></svg></button>
     <div id="selection-tools" class="list-tools" hidden>
       <span data-i18n="sideChosen"></span>
       <button id="back" class="text-btn" data-i18n="sideBack"></button>
@@ -68,12 +72,18 @@
     <p id="status" role="status"></p>
     <section id="media-tasks" hidden><h3 data-i18n="mediaTasks"></h3><div></div></section>
     <p id="empty" hidden></p>
+    <div id="image-tools" hidden>
+      <select id="image-sort"><option value="page" data-i18n="imagePageOrder"></option><option value="pixels" data-i18n="imagePixelsFirst"></option><option value="size" data-i18n="imageBytesFirst"></option></select>
+      <select id="image-min"><option value="0" data-i18n="imageAnySize"></option><option value="640">≥ 640 px</option><option value="1280">≥ 1280 px</option></select>
+      <select id="image-format"><option value="" data-i18n="imageAnyFormat"></option></select>
+      <button id="image-layout" class="text-btn"></button>
+    </div>
     <div id="cards"></div>
     <details id="segments" hidden><summary></summary><div id="segment-cards"></div></details>
+    <details id="small-images" hidden><summary></summary><div id="small-image-cards"></div></details>
     <button id="load-more" hidden data-i18n="sideShowMore"></button>
     <details id="help">
       <summary data-i18n="sideFindMore"></summary>
-      <p data-i18n="sideFindHint"></p>
       <div class="action-row">
         <button data-script="search.js" data-i18n="deepSearch"></button>
         <button data-script="catch.js" data-i18n="cacheCapture"></button>
@@ -82,25 +92,37 @@
   </main>
   <section id="bili-workbench" aria-labelledby="bili-title" hidden>
     <div class="work-heading">
-      <button id="bili-back" class="text-btn" data-i18n="sideBack"></button>
-      <div><h1 id="bili-title"></h1><small id="bili-count"></small></div>
-      <button id="bili-refresh" class="text-btn" data-i18n="batchRefresh"></button>
-    </div>
-    <div class="work-body">
-      <button id="bili-new" hidden data-i18n="batchNew"></button>
-      <div id="bili-tabs" class="work-tools" role="group"></div>
-      <div class="work-input"><input id="bili-search" type="search" data-i18n-placeholder="batchSearch"><button id="bili-clear-search" class="text-btn" data-i18n="batchClearSearch"></button></div>
-      <div class="work-input"><input id="bili-range" type="text" data-i18n-placeholder="batchRange"><button id="bili-apply" data-i18n="batchApply"></button></div>
-      <div class="work-tools">
-        <button id="bili-all"></button><button id="bili-from" data-i18n="batchFrom" hidden></button>
-        <button id="bili-invert" data-i18n="batchInvert"></button><button id="bili-clear" data-i18n="batchClear"></button>
+      <div class="work-nav">
+        <button id="bili-back" class="text-btn"><svg class="ui-icon" aria-hidden="true"><use href="img/interface.svg#back"></use></svg><span data-i18n="sideBack"></span></button>
+        <button id="bili-refresh" class="text-btn"><svg class="ui-icon" aria-hidden="true"><use href="img/interface.svg#refresh"></use></svg><span data-i18n="batchRefresh"></span></button>
       </div>
-      <p id="bili-note" role="status"></p>
+      <div class="work-title"><h1 id="bili-title"></h1><small id="bili-count"></small></div>
+      <div class="work-controls">
+        <button id="bili-new" hidden data-i18n="batchNew"></button>
+        <div id="bili-tabs" class="work-tools" role="group"></div>
+        <div class="work-input">
+          <svg class="ui-icon" aria-hidden="true"><use href="img/interface.svg#search"></use></svg>
+          <label class="sr-only" for="bili-search" data-i18n="batchSearch"></label>
+          <input id="bili-search" type="search" autocomplete="off" data-i18n-placeholder="batchSearch">
+          <button id="bili-clear-search" class="icon-btn" hidden data-i18n-title="batchClearSearch"><svg class="ui-icon" aria-hidden="true"><use href="img/interface.svg#close"></use></svg><span class="sr-only" data-i18n="batchClearSearch"></span></button>
+        </div>
+        <div class="work-tools selection-actions">
+          <button id="bili-all"></button><button id="bili-from" data-i18n="batchFrom" hidden></button>
+          <button id="bili-invert" data-i18n="batchInvert"></button><button id="bili-clear" data-i18n="batchClear"></button>
+        </div>
+        <p id="bili-note" role="status"></p>
+      </div>
+    </div>
+    <div id="bili-list" class="work-body">
       <div id="bili-rows"></div>
       <div id="bili-pages" class="work-tools" hidden><button id="bili-next" data-i18n="batchNext"></button><button id="bili-load-all" data-i18n="batchLoadAll"></button></div>
     </div>
     <div class="work-policy">
-      <div class="policy-summary"><span id="bili-summary"></span><button id="bili-adjust" class="text-btn" aria-controls="bili-policy" aria-expanded="false" data-i18n="batchAdjust"></button></div>
+      <div class="policy-summary">
+        <svg class="ui-icon" aria-hidden="true"><use href="img/interface.svg#folder"></use></svg>
+        <div id="bili-summary"><span id="bili-destination"></span><span id="bili-formats"></span></div>
+        <button id="bili-adjust" class="text-btn" aria-controls="bili-policy" aria-expanded="false" data-i18n="batchAdjust"></button>
+      </div>
       <div id="bili-policy" hidden>
         <label><span data-i18n="batchMode"></span><select id="bili-mode"></select></label>
         <label><span data-i18n="batchQuality"></span><select id="bili-quality"></select></label>
@@ -110,25 +132,29 @@
         <label class="policy-flag"><input id="bili-subfolder" type="checkbox"><span data-i18n="batchSubfolder"></span></label>
         <label class="policy-flag"><input id="bili-prefix" type="checkbox"><span data-i18n="batchPrefix"></span></label>
       </div>
-      <button id="bili-start" class="primary" disabled></button>
+      <button id="bili-start" class="primary" disabled><svg class="ui-icon" aria-hidden="true"><use href="img/interface.svg#download"></use></svg><span></span></button>
     </div>
   </section>
   <dialog id="folder-fallback"><p data-i18n="folderDenied"></p><form method="dialog"><button value="cancel" data-i18n="sideBack"></button><button class="primary" value="browser" data-i18n="folderContinue"></button></form></dialog>
+  <dialog id="batch-confirm" aria-labelledby="batch-confirm-text"><p id="batch-confirm-text"></p><form method="dialog"><button value="cancel" data-i18n="mediaCancel" autofocus></button><button class="primary" value="save" data-i18n="download"></button></form></dialog>
   <section id="playback-view" hidden>
     <button id="back-to-resources" class="text-btn" data-i18n="playbackBack"></button>
     <iframe id="sidebar-playback" title="Playback"></iframe>
   </section>
   <footer id="batch" hidden>
     <label><input type="checkbox" id="select-all"><span data-i18n="selectAll"></span></label>
-    <button id="copy-selected" data-i18n="copy"></button>
+    <label id="image-folder-option" hidden><input id="image-folder" type="checkbox"><span data-i18n="imagePageFolder"></span></label>
+    <button id="copy-selected" data-i18n="sideCopyLinks"></button>
     <button id="save-selected" class="primary" data-i18n="download"></button>
   </footer>
   <template id="card-template">
     <article class="resource">
       <div class="card-body">
-        <div class="thumb" aria-hidden="true"><span></span></div>
+        <div class="card-preview">
+          <div class="thumb" aria-hidden="true"><span></span></div>
+          <label class="select-resource" hidden><input type="checkbox" class="check"><span class="sr-only"></span></label>
+        </div>
         <div class="caption">
-          <label class="select-resource" hidden><input type="checkbox" class="check"><span></span></label>
           <p class="resource-context"></p>
           <h3></h3>
           <span class="playback-quality" hidden></span>
@@ -137,7 +163,7 @@
       <div class="file-meta meta">
         <dl class="file-specs">
           <div><dt class="format-label"></dt><dd class="file-format"></dd></div>
-          <div><dt class="size-label"></dt><dd class="file-size"></dd></div>
+          <div><dt class="size-label"></dt><dd class="file-size"><span></span></dd></div>
           <div class="codec-field" hidden><dt class="codec-label"></dt><dd>
             <span class="codec-value"></span>
             <label class="encoding-options select-shell" hidden>
@@ -145,29 +171,36 @@
             </label>
           </dd></div>
         </dl>
-        <div class="variant-controls" hidden>
-          <label class="tier-field" hidden><span data-i18n="sideTier"></span><span class="quality-value"></span>
-            <span class="tier-select select-shell" hidden><span class="tier-current" aria-hidden="true"></span><select class="quality-tier" hidden></select></span>
-          </label>
-          <label class="version-field" hidden><span data-i18n="sideVersion"></span><select class="quality" hidden></select></label>
-          <span class="track-note" hidden></span>
+        <div class="resource-tools">
+          <div class="variant-controls" hidden>
+            <label class="tier-field" hidden><span data-i18n="sideTier"></span><span class="quality-value"></span>
+              <span class="tier-select select-shell" hidden><span class="tier-current" aria-hidden="true"></span><select class="quality-tier" hidden></select></span>
+            </label>
+            <label class="version-field" hidden><span data-i18n="sideVersion"></span><select class="quality" hidden></select></label>
+            <span class="track-note" hidden></span>
+          </div>
         </div>
         <p class="tier-note" role="status" hidden></p>
       </div>
-      <div class="action-row">
-        <div class="split-download">
-          <button class="download primary"></button>
-          <details class="download-modes" hidden>
-            <summary>▾</summary>
-            <div class="menu"><button data-mode="audio"></button><button data-mode="video"></button></div>
-          </details>
+      <div class="card-footer">
+        <div class="action-row">
+          <div class="split-download">
+            <button class="download primary"></button>
+            <details class="download-modes" hidden>
+              <summary>▾</summary>
+              <div class="menu"><button data-mode="audio"></button><button data-mode="video"></button></div>
+            </details>
+          </div>
+          <button class="locate"><svg class="ui-icon" aria-hidden="true"><use href="img/interface.svg#locate"></use></svg><span></span></button>
+          <button class="toggle-details text-btn" aria-expanded="false"><svg class="ui-icon" aria-hidden="true"><use href="img/interface.svg#info"></use></svg><span data-i18n="sideDetails"></span></button>
         </div>
-        <button class="locate"></button>
-        <button class="toggle-details text-btn" aria-expanded="false"></button>
+        <div class="details" hidden></div>
+        <p class="download-state" role="status"></p>
       </div>
-      <div class="details" hidden></div>
-      <p class="download-state" role="status"></p>
     </article>
+  </template>
+  <template id="job-shortcut">
+    <button class="text-btn job-shortcut" type="button"><svg class="ui-icon" aria-hidden="true"><use></use></svg><span class="sr-only"></span></button>
   </template>
   <template id="player-template">
     <article class="resource" data-kind="video" data-player-only="true">
@@ -176,8 +209,8 @@
         <div class="caption"><h3></h3><p class="meta"><span class="playback-quality" hidden></span><span class="file-meta"></span></p></div>
       </div>
       <div class="action-row">
-        <button class="locate"></button>
-        <button class="toggle-details text-btn" aria-expanded="false"></button>
+        <button class="locate"><svg class="ui-icon" aria-hidden="true"><use href="img/interface.svg#locate"></use></svg><span></span></button>
+        <button class="toggle-details text-btn" aria-expanded="false"><svg class="ui-icon" aria-hidden="true"><use href="img/interface.svg#info"></use></svg><span data-i18n="sideDetails"></span></button>
       </div>
       <div class="details" hidden></div>
     </article>

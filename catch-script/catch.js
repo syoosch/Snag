@@ -27,10 +27,6 @@
             this.setFileName = null;    // 文件名
             this.snag = null; // UI元素
 
-            // 移动面板相关属性
-            this.x = 0;
-            this.y = 0;
-
             // 初始化组件
             // 创建和设置UI
             this.createUI();
@@ -57,9 +53,6 @@
          * 创建UI元素
          */
         createUI() {
-            const buttonStyle = 'style="border:solid 1px #000;margin:2px;padding:2px;background:#fff;border-radius:4px;border:solid 1px #c7c7c780;color:#000;"';
-            const checkboxStyle = 'style="-webkit-appearance: auto;"';
-
             this.snag = document.createElement("div");
             this.snag.setAttribute("id", "SnagCapture");
             const style = `
@@ -69,28 +62,28 @@
             const markup = `<img alt="" width="20" height="20" src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI2NCIgaGVpZ2h0PSI2NCIgdmlld0JveD0iMCAwIDY0IDY0Ij48cmVjdCB4PSIxIiB5PSIxIiB3aWR0aD0iNjIiIGhlaWdodD0iNjIiIHJ4PSIxNSIgZmlsbD0iIzM4Mzg3OCIgc3Ryb2tlPSIjNTY1NjkzIi8+PHBhdGggZD0iTTE0IDI3di05YTQgNCAwIDAgMSA0LTRoOW0yMyAyM3Y5YTQgNCAwIDAgMS00IDRoLTkiIGZpbGw9Im5vbmUiIHN0cm9rZT0iI2ZmZmFmNCIgc3Ryb2tlLXdpZHRoPSI0LjUiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIvPjxnIHRyYW5zZm9ybT0icm90YXRlKC0xMiAzMiAzMikiPjxyZWN0IHg9IjE5IiB5PSIyMiIgd2lkdGg9IjI2IiBoZWlnaHQ9IjIwIiByeD0iMyIgZmlsbD0iI2ZmY2E5NCIvPjxwYXRoIGQ9Im0yMiAzOCA3LTggNCA0IDQtNSA1IDl6IiBmaWxsPSIjNzA0OTYxIi8+PC9nPjwvc3ZnPg==" style="-webkit-user-drag: none;width: 20px;">
             <div id="snag" style="${style}">
                 <div id="tips"></div>
-                <button id="download" ${buttonStyle} data-i18n="downloadCapturedData">下载已捕获的数据</button>
-                <button id="clean" ${buttonStyle} data-i18n="deleteCapturedData">删除已捕获数据</button>
-                <div><button id="hide" ${buttonStyle} data-i18n="hide">隐藏</button><button id="close" ${buttonStyle} data-i18n="close">关闭</button></div>
-                <label><input type="checkbox" id="autoDown" ${localStorage.getItem("snagCapture_autoDown") === "checked" ? "checked" : ""} ${checkboxStyle}><span data-i18n="automaticDownload">完成捕获自动下载</span></label>
-                <label><input type="checkbox" id="ffmpeg" ${localStorage.getItem("snagCapture_ffmpeg") === "checked" ? "checked" : ""} ${checkboxStyle}><span data-i18n="ffmpeg">使用ffmpeg合并</span></label>
-                <label><input type="checkbox" id="autoToBuffered" ${checkboxStyle}><span data-i18n="autoToBuffered">自动跳转缓冲尾</span></label>
-                <label><input type="checkbox" id="checkHead" ${checkboxStyle}><span data-i18n="checkHead">清理多余头部数据</span></label>
-                <label><input type="checkbox" id="completeClearCache" ${localStorage.getItem("snagCapture_completeClearCache") === "checked" ? "checked" : ""} ${checkboxStyle}><span data-i18n="completeClearCache">下载完成后清空数据</span></label>
-                <label><input type="checkbox" id="save1GB" ${localStorage.getItem("snagCapture_save1GB") === "checked" ? "checked" : ""} ${checkboxStyle}><span data-i18n="save1GB">每1GB保存一次</span></label>
+                <button id="download" data-i18n="downloadCapturedData">下载已捕获的数据</button>
+                <button id="clean" data-i18n="deleteCapturedData">删除已捕获数据</button>
+                <div><button id="hide" data-i18n="hide">隐藏</button><button id="close" data-i18n="close">关闭</button></div>
+                <label><input type="checkbox" id="autoDown" ${localStorage.getItem("snagCapture_autoDown") === "checked" ? "checked" : ""}><span data-i18n="automaticDownload">完成捕获自动下载</span></label>
+                <label><input type="checkbox" id="ffmpeg" ${localStorage.getItem("snagCapture_ffmpeg") === "checked" ? "checked" : ""}><span data-i18n="ffmpeg">使用 FFmpeg 合并</span></label>
+                <label><input type="checkbox" id="autoToBuffered"><span data-i18n="autoToBuffered">自动跳转缓冲尾</span></label>
+                <label><input type="checkbox" id="checkHead"><span data-i18n="checkHead">清理多余头部数据</span></label>
+                <label><input type="checkbox" id="completeClearCache" ${localStorage.getItem("snagCapture_completeClearCache") === "checked" ? "checked" : ""}><span data-i18n="completeClearCache">下载完成后清空数据</span></label>
+                <label><input type="checkbox" id="save1GB" ${localStorage.getItem("snagCapture_save1GB") === "checked" ? "checked" : ""}><span data-i18n="save1GB">每1GB保存一次</span></label>
                 <details>
                     <summary data-i18n="fileName" id="summary">文件名设置</summary>
                     <div style="font-weight:bold;"><span data-i18n="fileName">文件名</span>: </div><div id="fileName"></div>
                     <div style="font-weight:bold;"><span data-i18n="selector">表达式</span>: </div><div id="selector">Null</div>
                     <div style="font-weight:bold;"><span data-i18n="regular">正则</span>: </div><div id="regular">Null</div>
-                    <button id="setSelector" ${buttonStyle} data-i18n="usingSelector">表达式提取</button>
-                    <button id="setRegular" ${buttonStyle} data-i18n="usingRegular">正则提取</button>
-                    <button id="setFileName" ${buttonStyle} data-i18n="customize">手动填写</button>
+                    <button id="setSelector" data-i18n="usingSelector">表达式提取</button>
+                    <button id="setRegular" data-i18n="usingRegular">正则提取</button>
+                    <button id="setFileName" data-i18n="customize">手动填写</button>
                 </details>
                 <details>
                     <summary data-i18n="capturedBeginning">从头捕获</summary>
-                    <button id="restart" ${buttonStyle} data-i18n="capturedBeginning">从头捕获</button>
-                    <label><input type="checkbox" id="restartAlways" ${localStorage.getItem("snagCapture_restart") === "checked" ? "checked" : ""} ${checkboxStyle}><span data-i18n="alwaysCapturedBeginning">始终从头捕获</span>(beta)</label>
+                    <button id="restart" data-i18n="capturedBeginning">从头捕获</button>
+                    <label><input type="checkbox" id="restartAlways" ${localStorage.getItem("snagCapture_restart") === "checked" ? "checked" : ""}><span data-i18n="alwaysCapturedBeginning">始终从头捕获</span>(beta)</label>
                 </details>
             </div>`;
             try {
@@ -101,22 +94,9 @@
                 const panelPolicy = trustedTypes.createPolicy("snagCaptureUI", {createHTML: () => markup});
                 this.snag.innerHTML = panelPolicy.createHTML("");
             }
-            this.snag.style = `
-                position: fixed;
-                z-index: 999999;
-                top: 10%;
-                left: 90%;
-                background: rgb(255 255 255 / 85%);
-                border: solid 1px #c7c7c7;
-                border-radius: 4px;
-                color: rgb(26, 115, 232);
-                padding: 5px 5px 5px 5px;
-                font-size: 12px;
-                font-family: "Microsoft YaHei", "Helvetica", "Arial", sans-serif;
-                user-select: none;`;
-
             // 创建 Shadow DOM
             this.createShadowRoot();
+            setupSnagPanel(this.snag,"snag");
 
             // 初始化UI元素引用
             this.tips = this.snag.querySelector("#tips");
@@ -205,9 +185,6 @@
          * 绑定事件处理函数
          */
         bindEvents() {
-            // 移动面板相关事件
-            this.snag.addEventListener('mousedown', this.handleDragStart.bind(this));
-
             // 设置选项相关事件
             const autoDown = this.snag.querySelector("#autoDown");
             if (autoDown) autoDown.addEventListener('change', this.handleAutoDownChange.bind(this));
@@ -224,12 +201,6 @@
 
             const download = this.snag.querySelector("#download");
             if (download) download.addEventListener('click', this.handleDownload.bind(this));
-
-            const hide = this.snag.querySelector("#hide");
-            if (hide) hide.addEventListener('click', this.handleHide.bind(this));
-
-            const img = this.snag.querySelector("img");
-            if (img) img.addEventListener('click', this.handleHide.bind(this));
 
             const close = this.snag.querySelector("#close");
             if (close) close.addEventListener('click', this.handleClose.bind(this));
@@ -296,33 +267,6 @@
             return window.SnagI18n[key] || original;
         }
 
-        /**
-         * 处理面板拖动事件
-         * @param {MouseEvent} event
-         */
-        handleDragStart(event) {
-            this.x = event.pageX - this.snag.offsetLeft;
-            this.y = event.pageY - this.snag.offsetTop;
-
-            const moveHandler = this.handleMove.bind(this);
-            document.addEventListener('mousemove', moveHandler);
-
-            document.addEventListener('mouseup', () => {
-                document.removeEventListener('mousemove', moveHandler);
-            }, { once: true });
-        }
-
-        /**
-         * 处理面板移动事件
-         * 通过鼠标事件更新面板位置
-         * @param {MouseEvent} event 
-         */
-        handleMove(event) {
-            if (!this.snag) return;
-            this.snag.style.left = (event.pageX - this.x) + 'px';
-            this.snag.style.top = (event.pageY - this.y) + 'px';
-        }
-
         handleAutoDownChange(event) {
             localStorage.setItem("snagCapture_autoDown", event.target.checked ? "checked" : "");
         }
@@ -364,17 +308,6 @@
             } catch (error) {
                 console.error("下载处理失败:", error);
                 alert(this.i18n("downloadError", "下载过程中出错，请查看控制台"));
-            }
-        }
-
-        handleHide(event) {
-            const snagElement = this.snag.querySelector('#snag');
-            if (snagElement.style.display === "none") {
-                snagElement.style.display = "flex";
-                this.snag.style.opacity = "";
-            } else {
-                snagElement.style.display = "none";
-                this.snag.style.opacity = "0.5";
             }
         }
 

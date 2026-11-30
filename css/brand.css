@@ -1,46 +1,83 @@
 :root {
     color-scheme: light dark;
-    --page: #f7f7fb;
+    --page: #f4f5f8;
     --card: #ffffff;
-    --text: #25263e;
-    --muted: #595b73;
-    --line: #d9d9e7;
-    --tint: #ececf9;
-    --accent: #45499a;
+    --text: #20232e;
+    --muted: #586172;
+    --line: #dde1e8;
+    --control-line: #b7becb;
+    --hover: #eef0f4;
+    --tint: #efefff;
+    --accent: #5049a8;
     --on-accent: #ffffff;
     --brand-ink: #383878;
-    --accent-hover: #3a3e87;
-    --accent-pressed: #30346f;
-    --overlay: #fffffff0;
-    --shadow: 0 6px 22px #34345618;
-    font-family: "Segoe UI", "Microsoft YaHei UI", system-ui, sans-serif;
+    --accent-hover: #433c94;
+    --accent-pressed: #37317e;
+    --disabled-bg: #eaecf1;
+    --disabled-fg: #5e6777;
+    --danger: #a52e42;
+    --overlay: #fffffff7;
+    --shadow: 0 10px 30px #23263a1a, 0 2px 6px #23263a0d;
+    --font-ui: "Segoe UI", "Microsoft YaHei UI", "PingFang SC", system-ui, sans-serif;
+    --type-caption: 12px;
+    --type-control: 13px;
+    --type-body: 14px;
+    --type-title: 19px;
+    --space-1: 4px;
+    --space-2: 8px;
+    --space-3: 12px;
+    --space-4: 16px;
+    --radius-control: 7px;
+    --radius-panel: 10px;
+    --control-height: 32px;
+    --motion-fast: 120ms;
+    --motion-enter: 160ms;
+    --ease-out: cubic-bezier(.2,.7,.2,1);
+    font-family: var(--font-ui);
     color: var(--text);
     background: var(--page);
 }
 @media (prefers-color-scheme: dark) {
     :root {
-        --page: #1b1b2c;
-        --card: #252538;
-        --text: #f2f1fa;
-        --muted: #bcbbd0;
-        --line: #48485f;
-        --tint: #34344d;
-        --accent: #c1bfff;
-        --on-accent: #252442;
+        --page: #17191f;
+        --card: #22252d;
+        --text: #f0f1f5;
+        --muted: #b2b8c8;
+        --line: #383d49;
+        --control-line: #636c7d;
+        --hover: #2d313c;
+        --tint: #35334d;
+        --accent: #beb8ff;
+        --on-accent: #211e3d;
+        --brand-ink: #d5d1ff;
         --accent-hover: #d0ceff;
         --accent-pressed: #a9a7ec;
-        --overlay: #252538ef;
-        --shadow: 0 6px 22px #11102342;
+        --disabled-bg: #343842;
+        --disabled-fg: #afb6c4;
+        --danger: #ff9aaa;
+        --overlay: #22252df7;
+        --shadow: 0 10px 30px #0005, 0 2px 6px #0003;
     }
 }
 
-/* Use a single baseline for keyboard focus, including on filled buttons. */
+.ui-icon { width:16px; height:16px; flex:none; fill:none; stroke:currentColor; stroke-width:1.65; stroke-linecap:round; stroke-linejoin:round; pointer-events:none }
+:where(button, input, textarea, select) { font-family:inherit; accent-color:var(--accent) }
+:where(button:enabled:hover, summary:hover, a[href]:hover, select:hover) {
+    transition:background-color var(--motion-fast) var(--ease-out);
+}
+@keyframes snag-reveal {
+    from { opacity:0; transform:translateY(-3px) }
+    to { opacity:1; transform:translateY(0) }
+}
+@media (prefers-reduced-motion:reduce) {
+    :root { --motion-fast:0s; --motion-enter:0s }
+}
 :where(button, select, input, textarea, summary, a[href], [tabindex]):focus:not(:focus-visible) {
     outline: none;
 }
 :where(button, select, input, textarea, summary, a[href], [tabindex]):focus-visible {
-    outline: none;
-    box-shadow: inset 0 -2px currentColor;
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
 }
 
 @supports (appearance: base-select) and selector(::picker(select)) {
@@ -55,7 +92,7 @@
         margin-block: 3px;
         padding: 4px;
         border: 1px solid var(--line);
-        border-radius: 9px;
+        border-radius: var(--radius-control);
         background: var(--card);
         color: var(--text);
         box-shadow: var(--shadow);

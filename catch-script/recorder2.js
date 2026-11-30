@@ -11,31 +11,33 @@
     // 添加style
     const style = document.createElement("style");
     style.innerHTML = `
-        @keyframes color-change{
-            0% { outline: 4px solid rgb(26, 115, 232); }
-            50% { outline: 4px solid red; }
-            100% { outline: 4px solid rgb(26, 115, 232); }
-        }
         #snagRecorder2 {
-            font-weight: bold;
+            color-scheme:light dark;
+            font:13px/1.4 "Segoe UI","Microsoft YaHei UI",system-ui,sans-serif;
+            display:flex;
+            flex-direction:column;
             position: absolute;
             cursor: move;
             z-index: 999999999;
-            outline: 4px solid rgb(26, 115, 232);
+            outline: 2px solid #5049a8;
+            outline-color:light-dark(#5049a8,#beb8ff);
             resize: both;
             overflow: hidden;
-            height: 720px;
-            width: 1024px;
-            top: 30%;
-            left: 30%;
+            height: min(720px, 80vh);
+            width: min(1024px, 94vw);
+            top: 8%;
+            left: 3%;
             pointer-events: none;
-            font-size: 10px;
         }
         #snagRecorderHeader {
-            background: rgb(26, 115, 232);
-            color: white;
+            background:Canvas;
+            background: light-dark(#fff,#22252d);
+            color:CanvasText;
+            color: light-dark(#20232e,#f0f1f5);
             text-align: center;
-            height: 20px;
+            flex-wrap:wrap;
+            gap:4px;
+            padding:4px;
             cursor: pointer;
             display: flex;
             justify-content: space-evenly;
@@ -45,15 +47,16 @@
         #snagRecorderTitle {
             cursor: move;
             user-select: none;
-            width: 45%;
+            flex:1 1 4em;
         }
         #snagRecorderinnerCropArea {
-            height: calc(100% - 20px);
+            flex:1;
+            min-height:0;
             width: 100%;
         }
-        .animation {
-            animation: color-change 5s infinite;
-        }
+        #snagRecorder2.recording {outline-color:light-dark(#a52e42,#ff9aaa)}
+        #snagRecorderHeader :is(button,select) {font:inherit;border:1px solid light-dark(#b7becb,#636c7d);border-radius:6px;background:inherit;color:inherit;min-height:28px;cursor:pointer}
+        #snagRecorderHeader :focus-visible {outline:2px solid light-dark(#5049a8,#beb8ff);outline-offset:1px}
         .input-group {
             display: flex;
             align-items: center;
@@ -89,9 +92,9 @@
                     <option value="256000">256 kbps</option>
                 </select>
             </div>
-            <div id="snagRecorderStart" data-i18n="startRecording">开始录制</div>
+            <button type="button" id="snagRecorderStart" data-i18n="startRecording">开始录制</button>
             <div id="snagRecorderTitle" data-i18n="dragWindow">拖动窗口</div>
-            <div id="snagRecorderClose" data-i18n="close">关闭</div>
+            <button type="button" id="snagRecorderClose" data-i18n="close">关闭</button>
         </div>`;
 
     // 创建 Shadow DOM 放入Snag
@@ -144,9 +147,9 @@
     const video = document.querySelector("video");
     if (video) {
         // 调整和video一样大小
-        if (video.clientHeight >= 0 && video.clientWidth >= 0) {
-            recorderPanel.style.height = video.clientHeight + 20 + "px";
+        if (video.clientHeight > 0 && video.clientWidth > 0) {
             recorderPanel.style.width = video.clientWidth + "px";
+            recorderPanel.style.height = video.clientHeight + recorderPanel.querySelector("#snagRecorderHeader").offsetHeight + "px";
         }
         // 调整到video的位置
         const videoOffset = getElementOffset(video);
@@ -196,7 +199,7 @@
         recorder.onstart = function (e) {
             buffer.slice(0);
             snagRecorderStart.innerHTML = i18n("stopRecording", "停止录制");
-            recorderPanel.classList.add("animation");
+            recorderPanel.classList.add("recording");
         }
         recorder.ondataavailable = function (e) {
             buffer.push(e.data);
@@ -212,7 +215,7 @@
             stream.getTracks().forEach(track => track.stop());
             recorder = undefined;
             snagRecorderStart.innerHTML = i18n("startRecording", "开始录制");
-            recorderPanel.classList.remove("animation");
+            recorderPanel.classList.remove("recording");
         }
     }
     function getElementOffset(el) {

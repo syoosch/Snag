@@ -4,9 +4,14 @@ globalThis.BiliWorkbench = (() => {
     const ui = id => document.getElementById('bili-'+id);
     const bench = ui('workbench');
     const selected = new Map(), consoles = new Map();
+    const covers = new WeakMap();
+    const groupButtons = new WeakMap();
+    const collapsed = new Set(), collapsedMatches = new Set(), pendingParts = new WeakSet();
+    const parentChecks = new Map();
+    let matchingRows = [];
     let expandedPages;
     let source, opened, catalog, group, anchor, current, temporary, discovery, revision = 0, loading = false, auto, submitting = false;
-    let folderLabel = i18n.folderBrowser, statusKey = '';
+    let folderRoot = i18n.folderBrowser, folderPath = '', statusKey = '';
     const defaults = {mode:'full',quality:'0',codec:'auto',audio:'best',subfolder:true,prefix:true};
     let policy = {...defaults};
     const options = {
@@ -78,10 +83,29 @@ globalThis.BiliWorkbench = (() => {
         if (['id','cid','episodeId','part'].every(k => current?.[k] === candidate[k])) return;
         current = candidate; renderRows();
     }
-    function filtered() {
-        const query = ui('search').value.trim().toLocaleLowerCase();
-        return (group?.items || []).map((row,i) => ({row,index:i+1})).filter(({row,index}) =>
-            !query || row.title.toLocaleLowerCase().includes(query) || String(index) === query);
+    function catalogEntries(items) {
+        const entries = [], families = new Map();
+        for (const row of items) {
+            if (!row.parent) { entries.push({row}); continue; }
+            let entry = families.get(row.parent.key);
+            if (!entry) {
+                entry = {row:row.parent,parts:[]};
+                families.set(row.parent.key,entry); entries.push(entry);
+            }
+            entry.parts.push(row);
+        }
+        return entries;
+    }
+    function showFirstRow() {
+        anchor = null;
+        ui('list').scrollTop = 0;
+        renderRows();
+    }
+    function clearSearch() {
+        const search = ui('search');
+        search.value = '';
+        search.focus({preventScroll:true});
+        showFirstRow();
     }
     function choose(row,value,groupKey = group.key) {
         if (row.invalid) return;
@@ -90,95 +114,223 @@ globalThis.BiliWorkbench = (() => {
     }
     function tabs() {
         const box = ui('tabs');
-        box.replaceChildren(); box.hidden = !(catalog?.groups.length > 1);
-        if (box.hidden) return;
-        for (const g of catalog.groups) {
+        box.hidden = !(catalog?.groups.length > 1);
+        if (box.hidden) { box.replaceChildren(); return; }
+        const buttons = catalog.groups.map(g => {
             const n = g.items.filter(r => selected.has(r.key)).length;
-            const b = button(g.title+' · '+n,() => {
-                auto = null; group = g; anchor = null; note(); renderRows();
-                if (!g.page && g.more) loadPage();
-            });
-            b.setAttribute('aria-pressed',String(g === group)); box.append(b);
-        }
+            let b = groupButtons.get(g);
+            if (!b) {
+                b = button(g.title,() => {
+                    auto = null; group = g; note(); showFirstRow();
+                    if (!g.page && g.more) loadPage();
+                });
+                groupButtons.set(g,b);
+            }
+            b.textContent = n ? g.title+' · '+n : g.title;
+            b.setAttribute('aria-pressed',String(g === group));
+            return b;
+        });
+        if (buttons.some((b,i)=>box.children[i] !== b) || box.children.length !== buttons.length) box.replaceChildren(...buttons);
+    }
+    function selectionState() {
+        tabs();
+        ui('clear').disabled = !selected.size;
+        ui('start').disabled = !selected.size || submitting || loading && !!discovery;
+        ui('start').lastElementChild.textContent = word('batchStart',selected.size);
+    }
+    function markParent(check,parts) {
+        const count = parts.reduce((n,row)=>n+Number(selected.has(row.key)),0);
+        check.checked = count > 0 && count === parts.length;
+        check.indeterminate = count > 0 && count < parts.length;
+    }
+    function updateSelection() {
+        for (const line of ui('rows').querySelectorAll('.episode-row')) line.firstElementChild.checked = selected.has(line.dataset.key);
+        for (const [check,parts] of parentChecks) markParent(check,parts);
+        selectionState();
     }
     function badge(text) { return el('span',text,'work-badge'); }
+    function episodeCover(row) {
+        let box = covers.get(row);
+        if (!box) {
+            box = el('span',null,'episode-cover');
+            box.setAttribute('aria-hidden','true');
+            box.dataset.medium = 'img';
+            box.dataset.preview = row.cover;
+            covers.set(row,box);
+        }
+        if (row.cover && !box.firstElementChild && !box.classList.contains('placeholder')) thumbs.observe(box);
+        return box;
+    }
+    function unobserveCovers(container = ui('rows')) {
+        for (const box of container.querySelectorAll('.episode-cover')) thumbs.unobserve(box);
+    }
     function states() {
         const map = new Map();
         for (const b of mediaJobs) if (b.batch && b.catalog === catalog?.key)
             for (const r of b.rows) map.set(r.key,r.state);
         return map;
     }
+    function episodeMeta(row,partCount,currentMark) {
+        const meta = el('small');
+        if (row.duration > 0) {
+            const seconds = Math.floor(row.duration);
+            const time = el('time',Math.floor(seconds/60)+':'+String(seconds%60).padStart(2,'0'));
+            time.dateTime = 'PT'+seconds+'S'; meta.append(time);
+        }
+        if (currentMark) meta.append(currentMark);
+        if (row.vip) meta.append(badge(i18n.batchVip));
+        if (row.invalid) meta.append(badge(i18n[row.unsupported ? 'batchOtherType' : 'batchInvalid']));
+        if (partCount) meta.append(badge(word('batchPartCount',partCount)));
+        return meta;
+    }
+    function episodeRow(row,index,badges,hasCovers) {
+        const line = el('div',null,'episode-row'); line.dataset.key = row.key;
+        const check = el('input'); check.type = 'checkbox'; check.checked = selected.has(row.key); check.disabled = !!row.invalid;
+        check.setAttribute('aria-label',row.title);
+        const label = el('div',null,'episode-text');
+        label.append(el('span',row.parent ? row.partTitle : row.title));
+        const currentMark = isCurrent(row) && badge(i18n.batchCurrent);
+        const partCount = !row.expanded && row.parts > 1 ? row.parts : 0;
+        const meta = episodeMeta(row,partCount,currentMark);
+        if (currentMark) line.setAttribute('aria-current','true');
+        if (row.invalid) line.classList.add('invalid');
+        const state = badges.get(row.key);
+        if (['queued','done','active'].includes(state)) meta.append(badge(i18n[state === 'done' ? 'downloaded' : state === 'active' ? 'sideDownloading' : 'mediaQueued']));
+        if (!row.expanded && !row.invalid && (row.parts > 1 || !row.parts && ['space','season','series','favorites'].includes(opened?.r.kind))) {
+            const expand = button(i18n.batchExpandParts,event => { event.stopPropagation(); expandRow(row,expand); });
+            expand.className = 'text-btn part-action load-parts'; expand.disabled = pendingParts.has(row);
+            expand.setAttribute('aria-expanded','false'); meta.append(expand);
+        }
+        label.append(meta); line.append(check,el('span',String(index),'episode-number'));
+        if (hasCovers) line.append(episodeCover(row));
+        line.append(label);
+        line.onclick = event => {
+            if (row.invalid) return;
+            const value = !selected.has(row.key);
+            const prior = event.shiftKey && matchingRows.findIndex(r=>r.key === anchor);
+            if (event.shiftKey && prior >= 0) {
+                const to = matchingRows.indexOf(row);
+                for (const part of matchingRows.slice(Math.min(prior,to),Math.max(prior,to)+1)) choose(part,value);
+            } else choose(row,value);
+            anchor = row.key; updateSelection();
+        };
+        return line;
+    }
+    function partGroup(row,index,parts,total,badges,hasCovers,folds) {
+        const key = group.key+'/'+row.key;
+        const section = el('section',null,'part-group'), header = el('div',null,'part-header');
+        const check = el('input'); check.type = 'checkbox'; check.disabled = !!row.invalid;
+        check.setAttribute('aria-label',i18n.sideSelect+' · '+row.title);
+        check.onchange = () => { parts.forEach(part=>choose(part,check.checked)); anchor = null; updateSelection(); };
+        parentChecks.set(check,parts); markParent(check,parts);
+        const toggle = button(null,() => {
+            if (children.hidden) folds.delete(key); else folds.add(key);
+            showParts(!folds.has(key));
+            updateVisibleCount();
+        });
+        const children = el('div',null,'episode-parts');
+        children.id = 'parts-'+(row.bvid || 'av'+row.aid);
+        section.dataset.archive = row.key;
+        toggle.className = 'part-toggle';
+        toggle.setAttribute('aria-controls',children.id);
+        const caption = el('span',null,'episode-text');
+        const currentMark = parts.some(isCurrent) && badge(i18n.batchCurrent);
+        const meta = episodeMeta(row,parts.length === total ? total : parts.length+' / '+total,currentMark);
+        const action = el('span',null,'part-action');
+        meta.append(action);
+        caption.append(el('span',row.title),meta);
+        toggle.append(el('span',String(index),'episode-number'));
+        if (hasCovers) toggle.append(episodeCover(row));
+        toggle.append(caption);
+        const select = el('label'); select.append(check);
+        header.append(select,toggle); section.append(header,children);
+        function showParts(open) {
+            section.classList.toggle('collapsed',!open);
+            toggle.setAttribute('aria-expanded',String(open));
+            action.textContent = toggle.title = open ? i18n.batchCollapse : i18n.batchExpandParts;
+            children.hidden = !open;
+            if (currentMark) {
+                currentMark.hidden = open;
+                if (open) header.removeAttribute('aria-current');
+                else header.setAttribute('aria-current','true');
+            }
+            if (open) children.replaceChildren(...parts.map(part=>episodeRow(part,'P'+part.part,badges,hasCovers)));
+            else { unobserveCovers(children); children.replaceChildren(); }
+        }
+        showParts(!folds.has(key));
+        return section;
+    }
+    function updateVisibleCount() {
+        const checks = ui('rows').querySelectorAll('.episode-row > input:enabled, .part-group.collapsed .part-header input:enabled');
+        ui('all').textContent = word('batchSelectVisible',checks.length);
+    }
     function renderRows() {
         if (bench.hidden) return;
-        const box = ui('rows'), focus = box.contains(document.activeElement) && document.activeElement.closest('[data-key]')?.dataset.key;
-        const list = filtered(), badges = states(), display = document.createDocumentFragment();
-        for (const {row,index} of list) {
-            const line = el('div',null,'episode-row'); line.dataset.key = row.key;
-            const check = el('input'); check.type = 'checkbox'; check.checked = selected.has(row.key); check.disabled = !!row.invalid;
-            check.setAttribute('aria-label',row.title);
-            const label = el('div',null,'episode-text');
-            label.append(el('span',row.title));
-            const meta = el('small');
-            if (row.duration > 0) {
-                const seconds = Math.floor(row.duration);
-                meta.append(document.createTextNode(Math.floor(seconds/60)+':'+String(seconds%60).padStart(2,'0')));
+        const box = ui('rows'), active = document.activeElement;
+        const focus = box.contains(active) && active.closest('[data-key],[data-archive]');
+        const query = ui('search').value.trim().toLocaleLowerCase();
+        const entries = catalogEntries(group?.items || []), badges = states(), display = document.createDocumentFragment();
+        const hasCovers = group?.items.some(row=>row.cover || row.parent?.cover);
+        box.classList.toggle('has-covers',!!hasCovers);
+        unobserveCovers(); parentChecks.clear(); matchingRows = [];
+        for (const [i,{row,parts}] of entries.entries()) {
+            const index = i+1, match = String(index) === query || row.title.toLocaleLowerCase().includes(query);
+            if (parts) {
+                const results = match ? parts : parts.filter(p=>p.partTitle.toLocaleLowerCase().includes(query) || 'p'+p.part === query);
+                if (!results.length) continue;
+                matchingRows.push(...results);
+                display.append(partGroup(row,index,results,parts.length,badges,hasCovers,query ? collapsedMatches : collapsed));
+            } else if (match) {
+                matchingRows.push(row); display.append(episodeRow(row,index,badges,hasCovers));
             }
-            if (isCurrent(row)) meta.append(badge(i18n.batchCurrent));
-            if (row.vip) meta.append(badge(i18n.batchVip));
-            if (row.invalid) { line.classList.add('invalid'); meta.append(badge(i18n[row.unsupported ? 'batchOtherType' : 'batchInvalid'])); }
-            if (row.parts > 1) meta.append(badge(i18n.batchParts));
-            const state = badges.get(row.key);
-            if (['queued','done','active'].includes(state)) meta.append(badge(i18n[state === 'done' ? 'downloaded' : state === 'active' ? 'sideDownloading' : 'mediaQueued']));
-            if (!row.expanded && !row.invalid && (row.parts > 1 || !row.parts && ['space','season','series','favorites'].includes(opened?.r.kind))) {
-                const expand = button(i18n.batchExpandParts,event => { event.stopPropagation(); expandRow(row,expand); });
-                expand.className = 'text-btn'; meta.append(expand);
-            }
-            label.append(meta); line.append(check,el('span',String(index),'episode-number'),label);
-            line.onclick = event => {
-                if (row.invalid) return;
-                const value = !selected.has(row.key);
-                const prior = event.shiftKey && list.findIndex(e=>e.row.key === anchor);
-                if (event.shiftKey && prior >= 0) {
-                    const to = list.findIndex(e=>e.row === row);
-                    for (const entry of list.slice(Math.min(prior,to),Math.max(prior,to)+1)) choose(entry.row,value);
-                } else choose(row,value);
-                anchor = row.key; renderRows();
-            };
-            display.append(line);
         }
         box.replaceChildren(display);
-        if (focus) [...box.children].find(n=>n.dataset.key === focus)?.querySelector('input')?.focus({preventScroll:true});
-        if (!list.length && !loading) box.append(el('p',i18n.batchEmpty,'work-empty'));
-        tabs();
-        ui('count').textContent = group ? word('batchCount',group.total > group.items.length ? group.items.length+' / '+group.total : group.items.length) : '';
-        ui('all').textContent = word('batchSelectVisible',list.filter(e=>!e.row.invalid).length);
-        ui('from').hidden = !list.some(e=>isCurrent(e.row));
+        if (focus) {
+            const key = CSS.escape(focus.dataset.key || focus.dataset.archive);
+            const target = focus.dataset.archive || active.matches('.load-parts') ? box.querySelector('[data-archive="'+key+'"] .part-header') : null;
+            const line = target || box.querySelector('[data-key="'+key+'"]');
+            (line?.querySelector(active.matches('button') ? 'button' : 'input') || line?.querySelector('input'))?.focus({preventScroll:true});
+        }
+        if (!matchingRows.length && !loading) box.append(el('p',i18n.batchEmpty,'work-empty'));
+        selectionState();
+        ui('clear-search').hidden = !ui('search').value;
+        const countLabel = opened?.r.kind === 'pgc' || group?.key === 'parts' ? 'batchCount' : 'batchVideoCount';
+        ui('count').textContent = group ? word(countLabel,group.total > entries.length ? entries.length+' / '+group.total : entries.length) : '';
+        updateVisibleCount();
+        ui('from').hidden = !matchingRows.some(isCurrent);
         ui('pages').hidden = !group?.more && !auto;
         ui('next').disabled = loading || !!auto;
         ui('load-all').disabled = loading && !auto;
         ui('load-all').textContent = i18n[auto ? 'batchStopLoad' : 'batchLoadAll'];
         ui('refresh').disabled = loading;
-        ui('start').disabled = !selected.size || submitting || loading && !!discovery;
-        ui('start').textContent = word('batchStart',selected.size);
     }
     async function expandRow(row,button) {
         const g = group, token = revision;
-        button.disabled = true;
+        if (pendingParts.has(row)) return;
+        const focused = document.activeElement === button;
+        button.disabled = true; pendingParts.add(row);
         try {
             const children = await BiliCatalog.expand(row,expandedPages);
             if (token !== revision) return;
             const at = g.items.indexOf(row);
             if (at < 0) return;
-            if (selected.delete(row.key)) children.forEach(r=>choose(r,true,g.key));
+            if (selected.get(row.key) === g.key) {
+                selected.delete(row.key); children.forEach(r=>choose(r,true,g.key));
+            }
             g.items.splice(at,1,...children); renderRows();
-        } catch (error) { if (token === revision) note(error.message); button.disabled = false; }
+            if (focused && g === group && document.activeElement === document.body) {
+                const key = CSS.escape(row.key);
+                ui('rows').querySelector('[data-archive="'+key+'"] .part-toggle, [data-key="'+key+'"] input')?.focus({preventScroll:true});
+            }
+        } catch (error) { if (token === revision) note(error.message); }
+        finally { pendingParts.delete(row); if (g.items.includes(row) && token === revision) renderRows(); }
     }
     async function loadPage() {
         if (loading || !group?.more) return false;
         const token = revision, g = group;
-        loading = true; renderRows();
-        try { await BiliCatalog.next(g,opened.r); return true; }
-        catch (error) { if (token === revision) note(error.message); return false; }
+        loading = true; note(); renderRows();
+        try { await BiliCatalog.next(g,opened.r,expandedPages); return true; }
+        catch (error) { if (token === revision && group === g) note(error.message); return false; }
         finally { if (token === revision) {
             loading = false; renderRows();
             if (group !== g && group?.more && !group.page) loadPage();
@@ -190,13 +342,14 @@ globalThis.BiliWorkbench = (() => {
         discovery?.abort(); const controller = discovery = new AbortController();
         const previous = refresh && catalog;
         auto = null; loading = true; opened = s;
+        bench.hidden = false; document.body.classList.add('workbench-open');
         if (!refresh) {
             selected.clear(); group = catalog = anchor = temporary = null;
-            expandedPages = s.r.kind === 'video' ? new Map() : null;
-            ui('search').value = ui('range').value = '';
+            expandedPages = new Map(); collapsed.clear(); collapsedMatches.clear();
+            ui('search').value = '';
+            ui('list').scrollTop = 0;
             ui('policy').hidden = true; ui('adjust').setAttribute('aria-expanded','false');
         }
-        bench.hidden = false; document.body.classList.add('workbench-open');
         ui('title').textContent = s.hint?.title || i18n[BiliCatalog.names[s.r.kind]];
         ui('new').hidden = true; note(i18n.batchLoading); renderRows(); renderPolicy();
         try {
@@ -211,12 +364,12 @@ globalThis.BiliWorkbench = (() => {
                     if (!old) continue;
                     while (g.more && g.page < old.page) {
                         await new Promise(resolve=>setTimeout(resolve,650));
-                        controller.signal.throwIfAborted(); await BiliCatalog.next(g,s.r);
+                        controller.signal.throwIfAborted(); await BiliCatalog.next(g,s.r,expandedPages);
                     }
                     const expanded = new Set(old.items.filter(row=>row.expanded).map(row=>row.bvid || row.aid));
                     for (const row of [...g.items]) if (!row.invalid && expanded.has(row.bvid || row.aid)) {
                         controller.signal.throwIfAborted();
-                        const parts = await BiliCatalog.expand(row);
+                        const parts = await BiliCatalog.expand(row,expandedPages);
                         g.items.splice(g.items.indexOf(row),1,...parts);
                     }
                 }
@@ -234,28 +387,20 @@ globalThis.BiliWorkbench = (() => {
                 selected.clear();
                 for (const [key,owner] of owners) selected.set(key,owner);
             }
-            ui('title').textContent = data.title; note();
+            ui('title').textContent = data.title; renderPolicy(); note();
         } catch (error) { if (revision === token) note(error.message); }
-        finally { if (revision === token) { discovery = null; loading = false; renderRows(); entry(); } }
+        finally {
+            if (revision === token) {
+                discovery = null; loading = false; renderRows(); entry();
+                if (!refresh && !ui('search').value) ui('rows').querySelector('[aria-current]')?.scrollIntoView({block:'nearest'});
+            }
+        }
     }
     function close() {
         revision++; discovery?.abort(); auto = null; loading = false; bench.hidden = true;
+        unobserveCovers();
         document.body.classList.remove('workbench-open');
         ui('entry').focus({preventScroll:true});
-    }
-    function ranges() {
-        const max = group?.items.length || 0;
-        const input = ui('range').value.normalize('NFKC').replace(/[、；;]/g,',').replace(/[~～–—至]/g,'-');
-        const chosen = [];
-        for (const piece of input.split(',')) {
-            const m = /^(\d+)?(?:\s*(-)\s*(\d+)?)?$/.exec(piece.trim());
-            if (!m || !m[1] && !m[3]) { note(word('batchBadRange',piece.trim() || '…',max)); return; }
-            const a = Number(m[1] || 1), b = Number(m[2] ? m[3] || max : a);
-            if (a < 1 || b < 1 || a > max || b > max) { note(word('batchBadRange',piece,max)); return; }
-            chosen.push([Math.min(a,b),Math.max(a,b)]);
-        }
-        for (const {row,index} of filtered()) if (chosen.some(([a,b]) => index >= a && index <= b)) choose(row,true);
-        note(); renderRows();
     }
     function renderPolicy() {
         const labels = [];
@@ -268,13 +413,15 @@ globalThis.BiliWorkbench = (() => {
         ui('subfolder').checked = policy.subfolder; ui('prefix').checked = policy.prefix;
         ui('folder').disabled = typeof showDirectoryPicker !== 'function';
         ui('default').hidden = !temporary;
-        labels.push(temporary?.name || folderLabel);
-        ui('summary').textContent = labels.join(' · '); ui('summary').title = labels.join(' · ');
+        ui('formats').textContent = labels.join(' · ');
+        const path = SnagFolders.batchPath(temporary ? '' : folderPath,catalog?.title,!!catalog && policy.subfolder);
+        ui('destination').textContent = word('batchDestination',SnagFolders.displayPath(temporary?.name || folderRoot,path));
         ui('adjust').textContent = i18n[ui('policy').hidden ? 'batchAdjust' : 'batchCollapse'];
     }
     async function folderSettings() {
         const cfg = await SnagFolders.settings();
-        folderLabel = cfg.mode === 'local' ? cfg.handle?.name || i18n.folderLocal : cfg.relative || i18n.folderBrowser;
+        folderRoot = cfg.mode === 'local' ? cfg.handle?.name || i18n.folderLocal : i18n.folderBrowser;
+        folderPath = cfg.mode === 'browser' ? cfg.relative : '';
         renderPolicy();
     }
     const ready = chrome.storage.local.get('biliBatchPolicy').then(value => {
@@ -292,14 +439,12 @@ globalThis.BiliWorkbench = (() => {
     ui('back').onclick = close;
     ui('new').onclick = () => source && !ui('entry').hidden ? open(source) : close();
     ui('refresh').onclick = () => open(opened,true);
-    ui('search').oninput = () => { anchor = null; renderRows(); };
-    ui('clear-search').onclick = () => { ui('search').value = ''; ui('search').focus(); renderRows(); };
-    ui('apply').onclick = ranges;
-    ui('range').onkeydown = e => { if (e.key === 'Enter') ranges(); };
-    ui('all').onclick = () => { filtered().forEach(e=>choose(e.row,true)); renderRows(); };
-    ui('invert').onclick = () => { filtered().forEach(e=>choose(e.row,!selected.has(e.row.key))); renderRows(); };
-    ui('clear').onclick = () => { anchor = null; selected.clear(); renderRows(); };
-    ui('from').onclick = () => { const list = filtered(); list.slice(list.findIndex(e=>isCurrent(e.row))).forEach(e=>choose(e.row,true)); renderRows(); };
+    ui('search').oninput = () => { collapsedMatches.clear(); showFirstRow(); };
+    ui('clear-search').onclick = clearSearch;
+    ui('all').onclick = () => { matchingRows.forEach(row=>choose(row,true)); updateSelection(); };
+    ui('invert').onclick = () => { matchingRows.forEach(row=>choose(row,!selected.has(row.key))); updateSelection(); };
+    ui('clear').onclick = () => { anchor = null; selected.clear(); updateSelection(); };
+    ui('from').onclick = () => { matchingRows.slice(matchingRows.findIndex(isCurrent)).forEach(row=>choose(row,true)); updateSelection(); };
     ui('next').onclick = loadPage;
     ui('load-all').onclick = async () => {
         if (auto) { auto = null; renderRows(); return; }
@@ -321,7 +466,8 @@ globalThis.BiliWorkbench = (() => {
     document.addEventListener('keydown',e => {
         if (bench.hidden || e.key !== 'Escape' || document.querySelector('dialog[open]')) return;
         e.preventDefault();
-        if ([ui('search'),ui('range')].includes(e.target) && e.target.value) { e.target.value = ''; note(); renderRows(); }
+        if (e.target === ui('search') && e.target.value) { note(); clearSearch(); }
+        else if (!ui('policy').hidden) { ui('adjust').click(); ui('adjust').focus(); }
         else close();
     });
     ui('start').onclick = async () => {
@@ -332,7 +478,10 @@ globalThis.BiliWorkbench = (() => {
             const owners = new Set(selected.values());
             const numberingGroups = owners.size === 1 ? catalog.groups.filter(g=>owners.has(g.key)) : catalog.groups;
             for (const g of numberingGroups) for (const [i,row] of g.items.entries()) {
-                if (!unique.has(row.key)) unique.set(row.key,{...row,index:owners.size === 1 ? i+1 : unique.size+1});
+                if (!unique.has(row.key)) {
+                    const {parent,partTitle,...item} = row;
+                    unique.set(row.key,{...item,index:owners.size === 1 ? i+1 : unique.size+1});
+                }
             }
             const items = [...unique.values()].filter(row=>selected.has(row.key) && !row.invalid);
             const request = {title:catalog.title,catalog:catalog.key,items,policy:{...policy}};
@@ -378,7 +527,7 @@ globalThis.BiliWorkbench = (() => {
         const stats = word('batchStats',count('done'),count('queued'),count('failed'),count('skipped'));
         card.append(head,progress,el('small',stats));
         if (b.destination) {
-            const folder = [b.destination.folder || i18n.folderBrowser,...b.destination.path.split('/')].filter(Boolean).join(' / ');
+            const folder = SnagFolders.displayPath(b.destination.folder || i18n.folderBrowser,b.destination.path);
             card.append(el('small',word('batchDestination',folder),'console-folder'));
         }
         const line = el('p',current,'console-current'); line.hidden = !current; card.append(line);

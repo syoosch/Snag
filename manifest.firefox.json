@@ -100,6 +100,8 @@
         "js/sidebar-bili.js",
         "js/media-formats.js",
         "js/sidebar-player.js",
+        "js/image-sources.js",
+        "js/page-images.js",
         "js/sidebar-page.js"
       ],
       "all_frames": true,
@@ -122,5 +124,5 @@
     "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'"
   },
   "default_locale": "en",
-  "version": "1.1.0"
+  "version": "1.1.7"
 }

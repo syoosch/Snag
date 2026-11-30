@@ -141,6 +141,25 @@ test('YouTube 高清分段、原声与清理',async t => {
     await page.eval('movie_player.getPlayerResponse().streamingData.adaptiveFormats='+JSON.stringify(descriptions)+';document.dispatchEvent(new Event("yt-navigate-finish"))');
     assert.ok(await until(()=>panel.eval(field('.file-size')+'.textContent===i18n("sideEstimatedSize","1–2 MB")')));
     assert.ok(await panel.eval(field('.encoding-options')+'.hidden && '+field('.codec-value')+'.textContent==="—"'));
+    descriptions[0].contentLength = String(980.5*1024**2);
+    descriptions[1].contentLength = String(Math.round(1.2*1024**3));
+    await page.eval('movie_player.getPlayerResponse().streamingData.adaptiveFormats='+JSON.stringify(descriptions)+';document.dispatchEvent(new Event("yt-navigate-finish"))');
+    const rangeLabel = field('.file-size')+'.textContent===i18n("sideEstimatedSize","980.5 MB–1.2 GB")';
+    assert.ok(await until(()=>panel.eval(rangeLabel)));
+    const actionOffsets = () => panel.eval(`(()=>{
+        const card=${card}, top=card.getBoundingClientRect().top;
+        return ['.download','.locate','.toggle-details'].map(s=>card.querySelector(s).getBoundingClientRect().top-top);
+    })()`);
+    for (const width of [280,300,320,430]) {
+        await panel.send('Emulation.setDeviceMetricsOverride',{width,height:620,mobile:false,deviceScaleFactor:1});
+        const offsets = await actionOffsets();
+        await panel.eval('receiveJobs([{id:"range-size",tabId,key:choice(groups.find(g=>g.kind==="video" && g.tracks.length)).key,'+
+            'mode:"full",state:"done",fileId:1,result:{size:65536,ext:"mp4"}}])');
+        assert.ok(await until(()=>panel.eval(field('.file-size')+'.textContent==="64 KB"')));
+        assert.deepEqual(await actionOffsets(),offsets,'replacing an estimated range with the saved size at '+width+'px');
+        await panel.eval('receiveJobs([])');
+        assert.ok(await until(()=>panel.eval(rangeLabel)));
+    }
     await page.eval('delete movie_player.getPlayerResponse().streamingData.adaptiveFormats;document.dispatchEvent(new Event("yt-navigate-finish"))');
     t.check('只有播放器提供版本说明时可显示大小范围，不能指定的编码不会出现选择箭头',true);
     t.check('仅有 360p 整文件时，侧栏自动选中可下载的 1080p60 分段',true);
@@ -157,10 +176,10 @@ test('YouTube 高清分段、原声与清理',async t => {
     const jobs = () => panel.eval('mediaCommand("list")');
     async function begin(scenario) {
         for (const job of await jobs()) if (job.state === 'done') await panel.eval('mediaCommand("clear",{id:'+JSON.stringify(job.id)+'})');
-        assert.ok(await until(()=>panel.eval(card+'?.querySelector(".download")?.textContent.includes("1080p60")')));
         await b.sw.eval('globalThis.heldHelper=null');
         const before = await b.pages(/.*/), active = await b.sw.eval('chrome.tabs.query({active:true,lastFocusedWindow:true}).then(a=>a[0]?.id)');
-        await panel.eval(card+'.querySelector(".download").click()');
+        assert.ok(await until(()=>panel.eval('(()=>{const button='+card+'?.querySelector(".download:enabled");'+
+            'if (!button?.textContent.includes("1080p60")) return false; button.click(); return true})()')),'1080p60 download is ready');
         const helperId = await until(()=>b.sw.eval('globalThis.heldHelper'));
         assert.ok(helperId,JSON.stringify(await jobs()));
         const tab = await b.sw.eval('chrome.tabs.get('+helperId+')');
@@ -264,7 +283,7 @@ test('YouTube 高清分段、原声与清理',async t => {
         assert.ok(await panel.eval(field('.file-size')+'.textContent.includes(i18n("sideEstimatedSize","").trim()) && '+field('.file-size')+'.textContent!=="—"'));
         assert.ok(await panel.eval(field('.quality-tier')+'.selectedOptions[0].text.includes('+field('.file-size')+'.textContent) && '+
             field('.quality-tier')+'.selectedOptions[0].text.includes("MP4")'));
-        for (const [width,theme] of [[280,'dark'],[430,'light']]) {
+        for (const [width,theme] of [[280,'dark'],[300,'light'],[320,'dark'],[430,'light']]) {
             await panel.send('Emulation.setDeviceMetricsOverride',{width,height:520,deviceScaleFactor:1,mobile:false});
             await panel.send('Emulation.setEmulatedMedia',{features:[{name:'prefers-color-scheme',value:theme}]});
             assert.ok(await panel.eval('(()=>{const s='+field('.encoding')+';s.focus();return document.activeElement===s && s.getBoundingClientRect().height>0 && '+

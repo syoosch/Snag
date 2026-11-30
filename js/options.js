@@ -482,10 +482,12 @@ document.addEventListener("DOMContentLoaded", () => {
     for (const item of nav.children) {
         if (item.matches("a")) jump.add(new Option(item.textContent,item.hash));
         else {
-            const group = document.createElement("optgroup");
-            group.label = item.querySelector("summary").textContent;
-            for (const link of item.querySelectorAll("a")) group.append(new Option(link.textContent,link.hash));
-            jump.append(group);
+            for (const category of item.querySelectorAll(".settings-group")) {
+                const group = document.createElement("optgroup");
+                group.label = item.querySelector("summary").textContent + " · " + category.querySelector("h2").textContent;
+                for (const link of category.querySelectorAll("a")) group.append(new Option(link.textContent,link.hash));
+                jump.append(group);
+            }
         }
     }
     function showSection(moveFocus) {
@@ -500,7 +502,7 @@ document.addEventListener("DOMContentLoaded", () => {
             } else link.removeAttribute("aria-current");
         }
         if (target && target !== section && section.contains(target)) {
-            if (target.matches("details")) target.open = true;
+            for (let disclosure = target.closest("details"); disclosure; disclosure = disclosure.parentElement.closest("details")) disclosure.open = true;
             target.scrollIntoView({block:"center"});
             if (moveFocus) target.focus({preventScroll:true});
         } else {

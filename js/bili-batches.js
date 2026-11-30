@@ -82,8 +82,7 @@ globalThis.BiliBatches = (() => {
     async function start(req) {
         if (!Array.isArray(req?.items) || !req.items.length || !['full','video','audio'].includes(req.policy?.mode)) throw new Error('mediaBadFile');
         const target = await SnagFolders.resolve(req.destination) || {};
-        target.path = SnagFolders.relative(target.path);
-        if (req.policy.subfolder) target.path = [target.path,SnagFolders.component(req.title) || 'Bilibili'].filter(Boolean).join('/');
+        target.path = SnagFolders.batchPath(target.path,req.title,req.policy.subfolder);
         const unique = new Map();
         for (const item of req.items) if (!item.invalid && item.key && (item.epId || item.bvid || item.aid) && !unique.has(item.key)) {
             const index = Number.isSafeInteger(item.index) && item.index > 0 ? item.index : unique.size+1;

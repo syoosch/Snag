@@ -9,7 +9,6 @@
   "folderPick": {"message":"Choose or change folder"},
   "folderGrant": {"message":"Allow writing"},
   "folderReset": {"message":"Use default folder"},
-  "folderSystemHint": {"message":"For a local folder, choose an ordinary folder such as one you created. The browser restricts system folders."},
   "folderReady": {"message":"Can save to $folder$","placeholders":{"folder":{"content":"$1"}}},
   "folderNeedsGrant": {"message":"Allow writing to $folder$ for this session.","placeholders":{"folder":{"content":"$1"}}},
   "folderUnsupported": {"message":"This browser supports the browser download folder."},
@@ -31,17 +30,16 @@
   "batchNew": {"message":"The page has changed. Open its list"},
   "batchSearch": {"message":"Search titles or numbers"},
   "batchClearSearch": {"message":"Clear search"},
-  "batchRange": {"message":"Range (1–20, 25, 30–)"},
-  "batchApply": {"message":"Apply range"},
   "batchFrom": {"message":"From current episode"},
   "batchInvert": {"message":"Invert selection"},
   "batchClear": {"message":"Clear selection"},
   "batchSelectVisible": {"message":"Select all ($count$)","placeholders":{"count":{"content":"$1"}}},
-  "batchBadRange": {"message":"Invalid range “$piece$”. Use numbers from 1 to $max$.","placeholders":{"piece":{"content":"$1"},"max":{"content":"$2"}}},
   "batchEmpty": {"message":"No episodes to show"},
   "batchCurrent": {"message":"Current"},
   "batchVip": {"message":"Member"},
   "batchInvalid": {"message":"Unavailable"},
+  "batchVideoCount": {"message":"$count$ vidéos","placeholders":{"count":{"content":"$1"}}},
+  "batchPartCount": {"message":"$count$ parties","placeholders":{"count":{"content":"$1"}}},
   "batchExpandParts": {"message":"Show parts"},
   "batchNext": {"message":"Next page"},
   "batchLoadAll": {"message":"Load all"},
@@ -601,6 +599,7 @@
   "sideNoPreview": {
     "message": "No preview"
   },
+  "sideCopyLinks": {"message":"Copier les liens"},
   "sideCopyLink": {
     "message": "Copy link"
   },
@@ -609,9 +608,6 @@
   },
   "sideFindMore": {
     "message": "Can't find the media?"
-  },
-  "sideFindHint": {
-    "message": "Rescan keeps your playback position. Reload page starts the page again."
   },
   "playbackTitle": {
     "message": "Playback controls"
@@ -720,9 +716,6 @@
   },
   "settingsEditName": {
     "message": "Edit filename template"
-  },
-  "settingsAutoSave": {
-    "message": "Changes are saved automatically."
   },
   "settingsSaved": {
     "message": "Saved"
@@ -976,17 +969,8 @@
   "noMatch": {
     "message": "Aucune Correspondance"
   },
-  "blockResourceTip": {
-    "message": "Bloquez les ressources que vous ne souhaitez pas voir apparaître"
-  },
   "regexSuffixTip": {
     "message": "Attribuer un suffixe à l'URL obtenue. Peut être laissé vide, l'extension de fichier sera détectée automatiquement (de nombreux fichiers n'ont pas de suffixe)"
-  },
-  "regexTip": {
-    "message": "Les expressions régulières sont gourmandes en ressources. Utilisez-les uniquement lorsque c'est nécessaire."
-  },
-  "copyTip": {
-    "message": "Personnalisez le contenu copié dans le presse-papiers pour l'utiliser avec des applications tierces."
   },
   "replaceKeywordList": {
     "message": "Remplacer la liste de mots-clés"
@@ -1002,12 +986,6 @@
   },
   "address": {
     "message": "Adresse"
-  },
-  "aria2Tip": {
-    "message": "Un excellent outil de téléchargement. Consultez la documentation pour les instructions d'utilisation."
-  },
-  "m3u8DLTips": {
-    "message": "Un excellent outil tiers pour télécharger des flux M3U8 et MPD. Consultez la documentation pour les instructions d'utilisation."
   },
   "invoke": {
     "message": "Invoquer"
@@ -1219,17 +1197,8 @@
   "m3u8Url": {
     "message": "URL M3U8"
   },
-  "nextLevelTip": {
-    "message": "Ce fichier M3U8 contient plusieurs fichiers M3U8 imbriqués."
-  },
-  "multipleAudiosTip": {
-    "message": "Ce fichier M3U8 contient plusieurs pistes audio."
-  },
   "multipleSubtitles": {
     "message": "Pistes de Sous-Titres"
-  },
-  "multipleSubtitlesTip": {
-    "message": "Ce fichier M3U8 contient plusieurs pistes de sous-titres."
   },
   "possibleKey": {
     "message": "Clé Possible Trouvée"

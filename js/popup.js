@@ -9,12 +9,12 @@ if (params.get("section") === "controls") {
 // 当前页面
 const $mediaList = $('#mediaList');
 const $current = $("<div></div>");
-const $currentCount = $("#currentTab #quantity");
+const $currentCount = $("#currentTab .quantity");
 let currentCount = 0;
 // 其他页面
 const $allMediaList = $('#allMediaList');
 const $all = $("<div></div>");
-const $allCount = $("#allTab #quantity");
+const $allCount = $("#allTab .quantity");
 let allCount = 0;
 // 疑似密钥
 const $maybeKey = $("<div></div>");
@@ -517,8 +517,8 @@ $(".Tabs .TabButton").click(function () {
   } else if (playback.hasAttribute("src")) playback.removeAttribute("src");
   activeTab = this.id == "currentTab";
   const index = $(this).index();
-  $(".Tabs .TabButton").removeClass('Active');
-  $(this).addClass("Active");
+  $(".Tabs .TabButton").removeClass("Active").attr("aria-pressed","false");
+  $(this).addClass("Active").attr("aria-pressed","true");
   $(".container").removeClass("TabShow").eq(index).addClass("TabShow");
   UItoggle();
   $("#filter, #unfold").hide();
