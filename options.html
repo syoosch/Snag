@@ -62,6 +62,16 @@
         </div>
         <div class="optionBox preferences">
           <h2 data-i18n="settingsSaveFiles"></h2>
+          <fieldset class="folder-options">
+            <legend data-i18n="folderDefault"></legend>
+            <label><input id="folder-browser" type="radio" name="save-folder" checked> <span data-i18n="folderBrowser"></span></label>
+            <label for="folder-path" data-i18n="folderRelative"></label>
+            <input id="folder-path" type="text" placeholder="Snag/B站" dir="auto">
+            <label><input id="folder-local" type="radio" name="save-folder"> <span data-i18n="folderLocal"></span></label>
+            <div><button id="folder-pick" data-i18n="folderPick"></button><button id="folder-authorize" hidden data-i18n="folderGrant"></button><button id="folder-reset" hidden data-i18n="folderReset"></button></div>
+            <small data-i18n="folderSystemHint"></small>
+            <span id="folder-status" role="status"></span>
+          </fieldset>
           <label><span data-i18n="settingsAskWhere"></span><input type="checkbox" role="switch" id="saveAs" save="click" disabled></label>
           <label><span data-i18n="settingsUseNames"></span><input type="checkbox" role="switch" id="TitleName" save="click" disabled></label>
           <a href="#downFileName" data-i18n="settingsEditName"></a>
@@ -949,6 +959,8 @@
 
   <script src="lib/base64.js" defer></script>
   <script src="js/options.js" defer></script>
+  <script src="js/save-folders.js" defer></script>
+  <script src="js/options-folders.js" defer></script>
   <script src="js/i18n.js" defer></script>
 </body>
 

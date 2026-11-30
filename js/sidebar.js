@@ -16,6 +16,7 @@ let groups = [], visible = [], renderTimer;
 let scanLabel = "sideRescan", scanTimer;
 let videoRoute, currentVideo, videoLookup, lookupAbort, watchId;
 let videoSources = [];
+let batchCaptured, batchRoute;
 let publicTracks = [], publicTracksAt = 0, publicLookup;
 document.documentElement.lang = chrome.i18n.getUILanguage();
 
@@ -215,6 +216,7 @@ function listSelectionChanged(route,live,info) {
 function clearVideoPart() {
     if (!currentVideo) return;
     currentVideo = null;
+    batchCaptured = null;
     videoSources = [];
     publicLookup?.abort();
     publicTracks = [];
@@ -236,6 +238,7 @@ function resolveVideo(retry = false) {
             let live = await readBiliPlayer(tabId,route,currentVideo?.cid);
             if (epoch !== generation) return;
             if (live && SnagBili.route(live.page)?.key !== route.key) return;
+            if (live?.catalogHint) BiliWorkbench.hint(batchRoute,live.catalogHint);
             if (live && (!live.knowsRoute || !route.bangumi && !live.observesLists)) {
                 const files = [];
                 if (!live.knowsRoute) files.push("js/bili-route.js");
@@ -259,7 +262,11 @@ function resolveVideo(retry = false) {
                     const api = new URL("https://api.bilibili.com/pgc/view/web/season");
                     api.searchParams.set(route.episodeId ? "ep_id" : "season_id",route.episodeId || route.seasonId);
                     const response = await fetch(api,{credentials:"omit",signal:controller.signal}).catch(() => null);
-                    if (response?.ok) info = SnagBili.episodeInfo(route,live?.episode,(await response.json()).result) || info;
+                    if (response?.ok) {
+                        const data = (await response.json()).result;
+                        info = SnagBili.episodeInfo(route,live?.episode,data) || info;
+                        if (epoch === generation && data) BiliWorkbench.publicData(batchRoute,data);
+                    }
                 }
             } else {
                 if (route.list && (!live || live.pending || !target.id)) { clearVideoPart(); return; }
@@ -273,7 +280,11 @@ function resolveVideo(retry = false) {
                 if (/^av/i.test(target.id)) api.searchParams.set("aid",target.id.slice(2));
                 else api.searchParams.set("bvid",target.id);
                 const response = await fetch(api,{credentials:"omit",signal:controller.signal}).catch(() => null);
-                if (response?.ok) info = SnagBili.videoInfo(target,(await response.json()).data) || info;
+                if (response?.ok) {
+                    const data = (await response.json()).data;
+                    info = SnagBili.videoInfo(target,data) || info;
+                    if (epoch === generation && data && !route.list) BiliWorkbench.publicData(batchRoute,data);
+                }
                 if (info && epoch === generation && live && (route.list || live.menuCid !== info.cid)) {
                     live = await readBiliPlayer(tabId,route,info.cid);
                     if (epoch !== generation) return;
@@ -296,6 +307,16 @@ function resolveVideo(retry = false) {
                 if (!info.duration && Number.isFinite(duration) && duration > 0) info = {...info,duration};
             }
             currentVideo = info;
+            if (live?.dash && !live.batchRestricted && menuMatches && live.dash.video?.length && sources.some(s=>s.kind === 'video')) {
+                const dash = live.dash;
+                const valid = [...dash.video,...(dash.audio || []),dash.flac?.audio,...(dash.dolby?.audio || [])]
+                    .filter(Boolean).every(t=>SnagBili.representation(t.baseUrl)?.cid === info.cid);
+                if (valid) {
+                    const same = batchCaptured?.cid === info.cid && batchCaptured.dash.video[0].baseUrl === dash.video[0].baseUrl;
+                    batchCaptured = {cid:info.cid,at:same ? batchCaptured.at : Date.now(),dash,tiers:info.formats.map(f=>f.id)};
+                } else batchCaptured = null;
+            } else batchCaptured = null;
+            BiliWorkbench.playing(info);
             if (!route.bangumi && info.title) setTabTitle(tabId,info.title);
             frames.get(0)?.port.postMessage({type:"videoContext",info,sources:[...publicTracks,...videoSources]});
             scheduleRender();
@@ -550,6 +571,7 @@ async function refreshTab(id, nextUrl) {
     lookupAbort?.abort();
     publicLookup?.abort();
     lookupAbort = videoLookup = videoRoute = currentVideo = null;
+    batchCaptured = batchRoute = null;
     watchId = "";
     videoSources = [];
     publicLookup = null;
@@ -578,6 +600,7 @@ async function refreshTab(id, nextUrl) {
         if (epoch !== generation) return;
         availableTab = /^https?:/.test(tab.url || "");
         videoRoute = SnagBili.route(nextUrl || tab.url);
+        batchRoute = BiliCatalog.route(nextUrl || tab.url);
         watchId = SnagPlayer.youtubeId(nextUrl || tab.url);
         windowId = tab.windowId;
         await tabOptions();
@@ -591,6 +614,7 @@ async function refreshTab(id, nextUrl) {
         if (!Array.isArray(snapshot?.records)) throw new Error(i18n.dataFetchFailed);
         enabled = snapshot.enabled;
         blocked = snapshot.blocked;
+        BiliWorkbench.navigate(enabled && !blocked ? batchRoute : null,id,epoch);
         if (blocked) records.clear();
         else snapshot.records.forEach(addRecord);
         for (const sample of snapshot.transfers || []) SnagFormat.rememberTransfer(transfers,sample);
@@ -599,7 +623,7 @@ async function refreshTab(id, nextUrl) {
             for (const frame of list || []) connectFrame(frame, epoch);
         }
     } catch {
-        if (epoch === generation) say(i18n.sideUnavailable);
+        if (epoch === generation) { BiliWorkbench.navigate(null,id,epoch); say(i18n.sideUnavailable); }
     } finally {
         if (epoch === generation) { loading = false; render(); }
     }
@@ -940,13 +964,14 @@ async function copyTracks(tracks) {
         say(i18n.copiedToClipboard);
     } catch { say(i18n.sideCopyFailed); }
 }
-async function downloadGroup(group) {
+async function downloadGroup(group,destination) {
+    if (!destination) return withDestination(false,null,target => downloadGroup(group,target));
     const track = choice(group);
-    if (group.kind === "video" || group.kind === "audio")
-        return startMedia(group,mainDownloadMode(group,track));
-    await downloadTrack(track);
+    if (group.kind === "video" || group.kind === "audio" || destination.ticket || destination.path && !downloadData(track).downFileName)
+        return startMedia(group,mainDownloadMode(group,track),null,destination);
+    await downloadTrack(track,destination);
 }
-async function downloadTrack(track) {
+async function downloadTrack(track,destination) {
     if (outcomes.get(track.key)?.pending) return;
     const epoch = generation;
     outcomes.set(track.key,{ text:i18n.sideDownloading, pending:true });
@@ -954,10 +979,12 @@ async function downloadTrack(track) {
     try {
         const data = downloadData(track);
         if (G.clipboard) await getClipboardText(data);
-        const result = await saveCapturedFile(data, { useParser:true, editCommand: args => prompt(i18n.confirm,args), notify:say });
+        const filename = destination.path ? SnagFolders.filename(destination.path,data.downFileName || data.name || data.title) : data.downFileName;
+        const result = await saveCapturedFile(data, { useParser:true, editCommand: args => prompt(i18n.confirm,args), notify:say,
+            filename,saveAs:destination.saveAs });
         if (epoch !== generation) return;
         if (result.id != null) {
-            downloads.set(result.id, { track, epoch });
+            downloads.set(result.id, { track, epoch,destination });
             const [item] = await chrome.downloads.search({ id:result.id });
             if (item) downloadState(result.id,item.state,item.error);
         } else if (result.handedOff) {
@@ -977,7 +1004,7 @@ function downloadState(id,state,error) {
     if (job.epoch !== generation) return;
     const { track } = job;
     if (!G.disableInternalDownloader && track.record.requestId && /^(SERVER_|NETWORK_FAILED)/.test(error || "")) {
-        startMedia({key:track.key,kind:track.kind,tracks:[track]}).then(() => {
+        startMedia({key:track.key,kind:track.kind,tracks:[track]},'full',null,job.destination).then(() => {
             if (job.epoch === generation) outcomes.delete(track.key);
         }).catch(() => {
             if (job.epoch === generation) outcomes.set(track.key,{ text:i18n.sideInterrupted });
@@ -1021,7 +1048,8 @@ chrome.webNavigation.onCommitted.addListener(event => {
 });
 function playbackNavigation(event) {
     if (event.tabId === tabId && event.frameId === 0 &&
-        (SnagBili.route(event.url)?.key !== videoRoute?.key || SnagPlayer.youtubeId(event.url) !== watchId)) refreshTab(tabId,event.url);
+        (SnagBili.route(event.url)?.key !== videoRoute?.key || BiliCatalog.route(event.url)?.key !== batchRoute?.key ||
+        SnagPlayer.youtubeId(event.url) !== watchId)) refreshTab(tabId,event.url);
 }
 chrome.webNavigation.onHistoryStateUpdated.addListener(playbackNavigation);
 chrome.webNavigation.onReferenceFragmentUpdated.addListener(playbackNavigation);
@@ -1079,9 +1107,11 @@ $id("copy-selected").onclick = () => copyTracks(visible.filter(group => selectio
 $id("save-selected").onclick = async () => {
     const jobs = visible.filter(group => selections.has(group.key));
     if (jobs.length >= 10 && !confirm(i18n("confirmDownload",[String(jobs.length)]))) return;
-    for (const group of jobs) {
-        try { await downloadGroup(group); } catch (error) { say(error.message); }
-    }
+    await withDestination(true,null,async target => {
+        for (const group of jobs) {
+            try { await downloadGroup(group,target); } catch (error) { say(error.message); }
+        }
+    }).catch(error => say(error.message));
 };
 $id("segments").ontoggle = () => {
     if (!$id("segments").open) for (const group of visible) {

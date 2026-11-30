@@ -127,5 +127,22 @@ test('播放控制与常用设置', async t => {
     assert.ok(await until(() => browser.sw.eval("chrome.storage.sync.get('Type').then(x=>x.Type?.length && x.Type.every(row=>!row.state))")));
     assert.ok(await browser.sw.eval("G.Ext.get('mp4').state"));
     t.check('分类内批量开关只修改该类规则',true);
+    await settings.eval('(async()=>{const root=await navigator.storage.getDirectory();const handle=await root.getDirectoryHandle("Settings target",{create:true});await SnagFolders.configure({mode:"local",handle,relative:"Saved"})})()');
+    const late = await browser.open('about:blank');
+    await late.send('Page.addScriptToEvaluateOnNewDocument',{source:
+        'if(location.search==="?no-picker") Object.defineProperty(window,"showDirectoryPicker",{value:undefined});'+
+        'const syncGet=chrome.storage.sync.get.bind(chrome.storage.sync);'+
+        'chrome.storage.sync.get=function(keys,callback){if(document.currentScript?.src===chrome.runtime.getURL("js/options.js"))'+
+        'return syncGet(keys,data=>{window.releaseOptions=()=>callback(data)});return syncGet(...arguments)}'});
+    for (const supported of [true,false]) {
+        await late.send('Page.navigate',{url:browser.url('options.html')+(supported ? '?picker' : '?no-picker')});
+        assert.ok(await until(()=>late.eval('window.releaseOptions && document.querySelector("#folder-local").checked && document.querySelector("#folder-path").disabled')));
+        const disabled = () => late.eval('["saveAs","folder-path","folder-local","folder-pick"].map(id=>document.getElementById(id).disabled)');
+        assert.deepEqual(await disabled(),[true,true,!supported,!supported]);
+        await late.eval('releaseOptions()');
+        assert.deepEqual(await disabled(),[false,true,!supported,!supported]);
+    }
+    assert.deepEqual(late.errors,[]);
+    t.check('同步设置后返回时只解锁原有开关，本机模式和浏览器缺少选择器时均保留目录控件禁用状态',true);
     assert.deepEqual([...panel.errors,...legacy.errors,...classic.errors,...settings.errors],[]);
 });

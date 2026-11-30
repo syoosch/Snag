@@ -23,13 +23,13 @@
     function remember(cid, body, address) {
         const info = body?.data;
         if (body?.code !== 0 || !info) return;
-        if (info.is_drm || info.is_preview) { lists.delete(cid); return; }
-        if (!Array.isArray(info.dash?.video) || !info.dash.video.length) return;
+        const restricted = [body.is_drm,body.is_preview,info.is_drm,info.is_preview].some(flag => Number(flag) > 0 || flag === "true");
+        if (!restricted && (!Array.isArray(info.dash?.video) || !info.dash.video.length)) return;
         const {dash,accept_quality,accept_description,support_formats} = info;
         const params = new URL(address).searchParams, previous = lists.get(cid);
         const bvid = params.get("bvid"), aid = params.get("avid") || params.get("aid");
         lists.delete(cid);
-        lists.set(cid,{dash,accept_quality,accept_description,support_formats,
+        lists.set(cid,{...(restricted ? {restricted:true} : {dash,accept_quality,accept_description,support_formats}),
             bvid:/^BV[0-9A-Za-z]+$/i.test(bvid || "") ? bvid : previous?.bvid,
             aid:/^[1-9]\d*$/.test(aid || "") ? aid : previous?.aid});
         if (lists.size > 4) lists.delete(lists.keys().next().value);

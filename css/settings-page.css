@@ -19,6 +19,10 @@
 .preferences > label { display:flex; align-items:center; justify-content:space-between; gap:16px; min-height:48px; padding:8px 0; cursor:pointer }
 .preferences > label + label { border-top:1px solid var(--line) }
 .preferences > a { display:inline-block; font-size:14px; margin-top:4px }
+.folder-options {display:grid;gap:6px;margin:12px 0;padding:12px;border:1px solid var(--line);border-radius:9px;min-width:0}
+.folder-options label {cursor:pointer}
+.folder-options small,.folder-options label[for],#folder-status {font-size:13px;color:var(--muted);overflow-wrap:anywhere}
+.folder-options input[type=text] {width:min(100%,28em);color:inherit;background:var(--page)}
 .preferences input[role=switch] { appearance:none; flex:none; position:relative; width:40px; height:24px; border-radius:99px; border:1px solid var(--muted); background:var(--card); margin:0; cursor:pointer }
 .preferences input[role=switch]::after { content:""; position:absolute; top:4px; left:4px; width:14px; height:14px; background:var(--muted); border-radius:50% }
 .preferences input[role=switch]:checked { background:var(--accent); border-color:var(--accent) }

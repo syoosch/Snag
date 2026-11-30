@@ -172,8 +172,10 @@ async function launch(options = {}) {
         `--lang=${LANG}`, '--window-size=1320,1000',
         '--disable-features=Translate,OptimizationHints,MediaRouter', '--disable-sync', '--disable-component-update',
         // 测试不访问扩展的在线服务
-        '--host-resolver-rules=MAP ffmpeg.bmmmd.com 127.0.0.1, MAP ffmpeg.94cat.com 127.0.0.1, MAP stream.bmmmd.com 127.0.0.1',
+        options.offline ? '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1' :
+            '--host-resolver-rules=MAP ffmpeg.bmmmd.com 127.0.0.1, MAP ffmpeg.94cat.com 127.0.0.1, MAP stream.bmmmd.com 127.0.0.1',
     ];
+    if (options.offline) args.push('--disable-background-networking','--no-proxy-server','--disable-quic');
     if (!options.requireGesture) { args.push('--autoplay-policy=no-user-gesture-required'); }
     if (!options.headed) { args.push('--headless=new'); }
     // CI 的容器里没有沙箱需要的权限

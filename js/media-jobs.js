@@ -4,7 +4,7 @@ const retention = 10 * 60 * 1000;
 const jobs = new Map(), garbage = new Map(), saves = new Map();
 const MAX_ACTIVE_JOBS = 2;
 const waitingJobs = new Set();
-const retryable = new Set(['mediaSourceFailed','mediaSaveFailed','mediaBadFile','mediaSegmentIncomplete','mediaSegmentUnavailable','mediaSegmentQuality']);
+const retryable = new Set(['mediaSourceFailed','mediaSaveFailed','mediaFolderAccess','mediaBadFile','mediaSegmentIncomplete','mediaSegmentUnavailable','mediaSegmentQuality']);
 const jobName = /^job-[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/;
 let root, recentTimer;
 const wait = ms => new Promise(resolve => setTimeout(resolve,ms));
@@ -75,7 +75,7 @@ function view(job) {
 function notify(immediate = false) {
     const publish = () => {
         recentTimer = null;
-        chrome.runtime.sendMessage({mediaTarget:'sidebar',jobs:[...jobs.values()].map(view)}).catch(() => {});
+        chrome.runtime.sendMessage({mediaTarget:'sidebar',jobs:[...jobs.values()].map(view).concat(BiliBatches.views())}).catch(() => {});
     };
     if (immediate) { clearTimeout(recentTimer); publish(); }
     else if (!recentTimer) recentTimer = setTimeout(publish,200);
@@ -106,6 +106,7 @@ const initialized = (async () => {
         for await (const name of dir.keys()) if (jobName.test(name)) names.add(name);
     }
     await reap();
+    await SnagFolders.recoverGranted().catch(console.warn);
     await bridge('clearRules');
     setInterval(() => reap().catch(console.warn),15000);
 })();
@@ -178,6 +179,7 @@ async function appendPart(job,index,track,part,out,signal,activity) {
         const response = await fetchPart(track,{...part,range},signal);
         const reader = response.body.getReader();
         try {
+            if (job.plan.copy && !track.ext) track.ext = SnagFormat.extension({type:response.headers.get('content-type'),url:response.url});
             if (['video','audio'].includes(track.kind) && /^(text\/html|application\/json)\b/i.test(response.headers.get('content-type') || '')) throw sourceError('mediaUnexpectedResponse');
             const cr = /^bytes (\d+)-(\d+)\/(\d+|\*)$/i.exec(response.headers.get('content-range') || '');
             if (response.status === 206 && (!cr || Number(cr[1]) !== (range?.offset || 0))) throw sourceError('mediaResponseIncomplete');
@@ -448,14 +450,14 @@ async function receiveTrack(job,index,track,signal,abortParts) {
         else await receive(job,index,track,signal,abortParts,keys);
     }
     catch (error) {
-        if (signal.aborted || error.name === 'QuotaExceededError' || error.message === 'mediaSpace' ||
+        if (signal.aborted || job.batch && [412,429].includes(error.sourceFailure?.status) || error.name === 'QuotaExceededError' || error.message === 'mediaSpace' ||
             track.playlist || track.parts?.length !== 1 || !track.backups?.length) throw error;
         // Alternate URLs all describe the same rendition. Start this input
         // afresh so bytes from separate origins are never stitched together.
         for (const url of track.backups) {
             try { await receive(job,index,{...track,parts:[{url}]},signal,abortParts); return; }
             catch (next) {
-                if (signal.aborted || next.name === 'QuotaExceededError' || next.message === 'mediaSpace') throw next;
+                if (signal.aborted || job.batch && [412,429].includes(next.sourceFailure?.status) || next.name === 'QuotaExceededError' || next.message === 'mediaSpace') throw next;
                 error = next;
             }
         }
@@ -556,6 +558,15 @@ function outputName(name,ext) {
 }
 async function save(job,file,name,signal) {
     const bytes = file instanceof Blob ? file : await file.getFile();
+    const target = job.request.destination;
+    signal.throwIfAborted();
+    job.state = 'saving'; notify(true);
+    if (target?.handle) {
+        try { await SnagFolders.write(target.handle,target.path,name,bytes,signal); }
+        catch (error) { signal.throwIfAborted(); throw new Error(error.name === 'NotAllowedError' ? 'mediaFolderAccess' : 'mediaSaveFailed'); }
+        return;
+    }
+    if (target?.path) name = SnagFolders.filename(target.path,name);
     // OPFS entries have names like "output" and usually no media type. Set the
     // type on a disk-backed slice so the browser keeps the requested extension.
     const types = {mp4:'video/mp4',m4a:'audio/mp4',m4s:'video/iso.segment',mov:'video/quicktime',webm:'video/webm',
@@ -567,7 +578,6 @@ async function save(job,file,name,signal) {
     let id;
     try {
         signal.throwIfAborted();
-        job.state = 'saving'; notify(true);
         id = await bridge('save',{url,name,saveAs:job.request.saveAs});
         job.fileId = id;
         // The terminal event may race the download() callback on tiny files.
@@ -603,7 +613,9 @@ async function prepareOutput(job,signal,tryManifest) {
         for (let start = 0; start < tracks.length; start += 4)
             await runWindow(tracks.slice(start,start+4),signal,(t,i,s,abort) => receiveTrack(job,start+i,t,s,abort));
     }
-    else {
+    else if (job.batch) {
+        await runWindow(tracks,signal,(track,i,s,abort) => receiveTrack(job,i,track,s,abort));
+    } else {
         const transfers = await Promise.allSettled(tracks.map((t,i) => receiveTrack(job,i,t,signal)));
         const failure = transfers.find(r => r.status === 'rejected');
         if (failure) throw failure.reason;
@@ -707,10 +719,14 @@ async function command(m) {
     if (m.op === 'ping') return;
     if (m.op === 'saved') { saves.get(m.id)?.(m); return; }
     if (m.op === 'legacy') return MediaLegacy.receive(m.data);
-    if (m.op === 'list') return [...jobs.values()].map(view);
+    if (m.op === 'list') return [...jobs.values()].map(view).concat(BiliBatches.views());
+    if (m.op === 'catalog') return BiliAPI.catalog(m.request);
+    if (m.op === 'batchStart') return BiliBatches.start(m.request);
+    if (m.op === 'batchControl') return BiliBatches.control(m);
     if (m.op === 'start') {
         const req = m.request;
         validateRequest(req);
+        req.destination = await SnagFolders.resolve(req.destination);
         const duplicate = activeCopy(req);
         if (duplicate) return view(duplicate);
         const job = {id:'job-' + crypto.randomUUID(),key:req.key,title:req.title,tabId:req.tabId,windowId:req.windowId,mode:req.mode,request:req,ready:[],counts:[]};
@@ -718,18 +734,24 @@ async function command(m) {
     }
     const job = jobs.get(m.id);
     if (!job) return;
-    if (m.op === 'retry' && job.request && job.state === 'failed' && !job.task && job.expires > Date.now()) {
-        const duplicate = activeCopy(job);
-        if (duplicate) return view(duplicate);
-        if (m.request != null) {
-            const req = m.request;
+    const canRetry = job.request && job.state === 'failed' && !job.task && job.expires > Date.now();
+    if (m.op === 'retryFolder' && canRetry && job.error === 'mediaFolderAccess' && job.request.destination?.handle)
+        return SnagFolders.issueTicket(job.request.destination.handle);
+    if (m.op === 'retry' && canRetry) {
+        const req = m.request;
+        if (req != null) {
             validateRequest(req);
             if (req.key !== job.key || req.mode !== job.mode || req.tabId !== job.tabId) throw new Error('mediaBadFile');
-            if (!job.ready.some(Boolean)) {
-                job.request = req;
-                job.plan = null; job.sizes = []; job.total = 0;
-            }
         }
+        const destination = req && await SnagFolders.resolve(req.destination);
+        if (jobs.get(m.id) !== job || job.state !== 'failed' || job.expires <= Date.now()) return;
+        const duplicate = activeCopy(job);
+        if (duplicate) return view(duplicate);
+        if (req && !job.ready.some(Boolean)) {
+            job.request = {...req,destination};
+            job.plan = null; job.sizes = []; job.total = 0;
+        } else if (req) Object.assign(job.request,{destination,saveAs:req.saveAs});
+        else if (job.error === 'mediaFolderAccess' && m.browserFallback) Object.assign(job.request,{destination:{path:''},saveAs:false});
         return enqueue(job);
     }
     if (m.op === 'cancel' || m.op === 'clear') {

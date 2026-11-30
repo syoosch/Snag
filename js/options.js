@@ -46,7 +46,7 @@ chrome.storage.sync.get(G.OptionLists, function (items) {
             $(`#${key}`).val(items[key]);
         }
     }
-    $("#general input").prop("disabled", false);
+    $("#general input[save]").prop("disabled", false);
 
     chrome.permissions.contains({ permissions: ["clipboardRead"] }).then(function (result) {
         $("#clipboard").prop("checked", result);

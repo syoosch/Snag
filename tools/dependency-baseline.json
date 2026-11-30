@@ -21,6 +21,11 @@
       "bugs.chromium.org",
       "stackoverflow.com"
     ],
+    "js/bili-api.js": [
+      "api.bilibili.com",
+      "space.bilibili.com",
+      "www.bilibili.com"
+    ],
     "js/bili-playback.js": [
       "api.bilibili.com"
     ],

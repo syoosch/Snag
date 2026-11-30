@@ -9,6 +9,7 @@ async function mediaCommand(op,params = {}) {
 function receiveJobs(jobs) {
     mediaJobs = jobs || [];
     scheduleRender();
+    globalThis.BiliWorkbench?.jobsChanged();
 }
 chrome.runtime.onMessage.addListener(msg => {
     if (msg.mediaTarget === 'sidebar') receiveJobs(msg.jobs);
@@ -41,14 +42,34 @@ function mediaFile(track,group,page) {
     return {url:record.url,originalUrl:record.url,playlist,observedUrls,playbackHeight,quality:track.streamQuality,pageReferrerPolicy,
         backups,kind:track.kind,headers,size:playlist ? undefined : track.size || record.size,ext};
 }
-async function startMedia(group,mode = 'full',retryJob) {
+async function folderChoice(handle) {
+    if (await SnagFolders.permission(handle,true)) return 'local';
+    const dialog = document.getElementById('folder-fallback');
+    if (dialog.open) return;
+    dialog.returnValue = 'cancel';
+    const answer = new Promise(resolve => dialog.addEventListener('close',() => resolve(dialog.returnValue),{once:true}));
+    dialog.showModal();
+    return answer;
+}
+async function withDestination(batch,override,run) {
+    const config = await SnagFolders.settings();
+    const saveAs = !batch && !!G.saveAs;
+    const browser = {path:config.mode === 'browser' ? config.relative : '',saveAs};
+    if (saveAs || !override && config.mode !== 'local') return run(browser);
+    const handle = override || config.handle;
+    const choice = await folderChoice(handle);
+    if (choice === 'local') return SnagFolders.share(handle,ticket => run({ticket,saveAs:false}));
+    if (choice === 'browser') return run(browser);
+}
+async function startMedia(group,mode = 'full',retryJob,destination) {
     if (tierRequests.get(group.key)?.pending) return;
+    if (!destination) return withDestination(false,null,target => startMedia(group,mode,retryJob,target));
     const track = choice(group), id = tabId;
     if (retryJob && (retryJob.tabId !== id || retryJob.key !== track.key || retryJob.mode !== mode)) return;
     const submit = request => retryJob ? mediaCommand('retry',{id:retryJob.id,request}) : mediaCommand('start',{request});
     if (track.segments) {
         return submit({tabId:id,windowId,key:track.key,title:title(group,track.record),mode,
-            youtube:track.segments,files:[],saveAs:G.saveAs});
+            youtube:track.segments,files:[],saveAs:destination.saveAs,destination});
     }
     const split = group.kind === 'video' && (track.separate || group.biliId && !track.episodeCid);
     const sound = split && (group.tracks.find(t => t.kind === 'audio' && t.defaultAudio) || group.tracks.find(t => t.kind === 'audio'));
@@ -57,7 +78,7 @@ async function startMedia(group,mode = 'full',retryJob) {
         if (id !== tabId) return;
         render();
         const updated = groups.find(g => g.key === group.key);
-        if (updated?.tracks.some(t => t.kind === 'audio')) return startMedia(updated,mode,retryJob);
+        if (updated?.tracks.some(t => t.kind === 'audio')) return startMedia(updated,mode,retryJob,destination);
         say(i18n.mediaNoAudio); return;
     }
     const pair = group.kind === 'video' && !!sound && sound !== track;
@@ -66,7 +87,7 @@ async function startMedia(group,mode = 'full',retryJob) {
     const files = tracks.map(t => mediaFile(t,group,page));
     const data = downloadData(track);
     const name = G.TitleName && data.downFileName || title(group,track.record,data.downFileName);
-    await submit({tabId:id,windowId,key:track.key,title:name,mode,files,saveAs:G.saveAs});
+    await submit({tabId:id,windowId,key:track.key,title:name,mode,files,saveAs:destination.saveAs,destination});
 }
 function activeJob(job) { return ['queued','downloading','processing','saving'].includes(job.state); }
 function mainDownloadMode(group,track) {
@@ -88,6 +109,12 @@ function progressLabel(job) {
     const amount = job.total ? Math.min(99,Math.floor(job.bytes / job.total * 100)) + '%' : bytes(job.bytes);
     return [i18n.sideDownloading,amount].filter(Boolean).join(' ');
 }
+async function retryFolderJob(id) {
+    const ticket = await mediaCommand('retryFolder',{id});
+    if (!ticket) return;
+    const choice = await folderChoice(await SnagFolders.takeTicket(ticket));
+    if (choice === 'local' || choice === 'browser') return mediaCommand('retry',{id,browserFallback:choice === 'browser'});
+}
 function jobActions(box,job,showProgress = true,showFile = false,retry) {
     box.replaceChildren();
     const parts = showProgress ? [progressLabel(job)] : [];
@@ -99,13 +126,16 @@ function jobActions(box,job,showProgress = true,showFile = false,retry) {
         button.onclick = () => Promise.resolve(run()).catch(error => say(error.message));
         box.append(button);
     }
-    if (job.state === 'done') action(i18n.sideShowFile,() => chrome.downloads.show(job.fileId));
+    if (job.state === 'done') {
+        if (job.fileId != null) action(i18n.sideShowFile,() => chrome.downloads.show(job.fileId));
+    }
     else if (job.state === 'failed') {
         if (job.bytes) {
             const until = new Date(job.expires).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'});
             box.append(document.createTextNode(i18n('mediaRetention',[bytes(job.bytes),until]) + ' '));
         }
-        if (job.canRetry) action(i18n.retryDownload,retry || (() => mediaCommand('retry',{id:job.id})));
+        if (job.canRetry) action(i18n.retryDownload,job.error === 'mediaFolderAccess' ? () => retryFolderJob(job.id) :
+            retry || (() => mediaCommand('retry',{id:job.id})));
         action(job.bytes ? i18n.mediaClear : i18n.close,() => mediaCommand('clear',{id:job.id}));
     } else action(i18n.mediaCancel,() => mediaCommand('cancel',{id:job.id}));
 }
@@ -126,13 +156,19 @@ function renderOtherJobs() {
     if (panel.dataset.signature === signature) return;
     panel.dataset.signature = signature; panel.hidden = !others.length;
     const list = panel.querySelector('div');
-    list.replaceChildren();
-    for (const job of others) {
-        const entry = el('div',null,'task-item');
-        entry.append(el('strong',job.title));
-        const actions = el('div'); entry.append(actions); jobActions(actions,job,true,true);
-        list.append(entry);
+    const prior = new Map([...list.children].map(node=>[node.dataset.job,node]));
+    const keep = new Set();
+    for (const [index,job] of others.entries()) {
+        let entry;
+        if (job.batch) entry = BiliWorkbench.consoleCard(job,prior.get(job.id));
+        else {
+            entry = el('div',null,'task-item'); entry.append(el('strong',job.title));
+            const actions = el('div'); entry.append(actions); jobActions(actions,job,true,true);
+        }
+        entry.dataset.job = job.id; keep.add(entry);
+        if (list.children[index] !== entry) list.insertBefore(entry,list.children[index] || null);
     }
+    for (const old of prior.values()) if (!keep.has(old)) old.remove();
 }
 function attachDownloadModes(row) {
     const menu = row.node.querySelector('.download-modes');

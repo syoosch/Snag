@@ -50,7 +50,7 @@ function isMedia(data) {
 }
 
 // The sidebar and classic popup use the same save preferences and parser handoff.
-async function saveCapturedFile(data, { editCommand, notify, useParser = false }) {
+async function saveCapturedFile(data, { editCommand, notify, useParser = false,filename = data.downFileName,saveAs = G.saveAs }) {
     const external = G.m3u8dl && (isM3U8(data) || isMPD(data));
     if (external && data.url.startsWith("blob:")) {
         notify(i18n.blobM3u8DLError);
@@ -81,7 +81,7 @@ async function saveCapturedFile(data, { editCommand, notify, useParser = false }
         return { handedOff: true, tabId:tab.id };
     }
     const id = await new Promise((resolve, reject) => {
-        chrome.downloads.download({ url:data.url, filename:data.downFileName, saveAs:G.saveAs }, id => {
+        chrome.downloads.download({ url:data.url,filename,saveAs,conflictAction:'uniquify' }, id => {
             if (chrome.runtime.lastError) reject(new Error(chrome.runtime.lastError.message));
             else resolve(id);
         });

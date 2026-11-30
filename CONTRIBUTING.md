@@ -36,6 +36,7 @@ python tools/package.py
 | 安装、设置、升级 | `node tests/welcome.js`、`node tests/controls-settings.js`、`node tests/upgrade.js` |
 | 资源列表、网页定位、画质和编码选择 | `node tests/sidebar.js`、`node tests/sidebar-quality.js`、`node tests/selection-ui.js` |
 | B 站连播、稍后再看、收藏夹、合集和番剧 | `node tests/bili-autoplay.js`、`node tests/bili-lists.js`、`node tests/bili-episodes.js` |
+| 保存位置、B 站选集工作台与离屏批次 | `node tests/save-folders.js`、`node tests/bili-batch-catalog.js`、`node tests/bili-batch-engine.js` |
 | YouTube 分段 | `node tests/youtube-segments.js` |
 | 动态播放器、开放 Shadow DOM、无后缀分片、签名刷新、单档 HLS 卡片与透明遮罩 | `node tests/generic-streams.js`、`node tests/player-discovery.js` |
 | MP4 初始化段与 MPEG-TS 的视频编码识别 | `node tests/leaf-codecs.js` |

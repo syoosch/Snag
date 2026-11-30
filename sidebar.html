@@ -7,6 +7,7 @@
   <link rel="icon" href="img/brand.svg" type="image/svg+xml">
   <link rel="stylesheet" href="css/brand.css">
   <link rel="stylesheet" href="css/sidebar.css">
+  <link rel="stylesheet" href="css/bili-workbench.css">
   <script defer src="js/polyfill.js"></script>
   <script defer src="js/function.js"></script>
   <script defer src="js/init.js"></script>
@@ -22,11 +23,14 @@
   <script defer src="js/sidebar-streams.js"></script>
   <script defer src="js/sidebar-catalog.js"></script>
   <script defer src="js/i18n.js"></script>
+  <script defer src="js/save-folders.js"></script>
+  <script defer src="js/bili-catalog.js"></script>
   <script defer src="js/sidebar-preview.js"></script>
   <script defer src="js/media-panel.js"></script>
   <script defer src="js/sidebar-quality.js"></script>
   <script defer src="js/sidebar-metadata.js"></script>
   <script defer src="js/sidebar.js"></script>
+  <script defer src="js/bili-workbench.js"></script>
 </head>
 <body>
   <header>
@@ -56,6 +60,7 @@
       <div id="filters" class="filters" role="group"></div>
       <button id="multi" class="text-btn" aria-pressed="false" data-i18n="sideMulti"></button>
     </div>
+    <button id="bili-entry" hidden><strong data-i18n="batchChoose"></strong><span></span><b aria-hidden="true">›</b></button>
     <div id="selection-tools" class="list-tools" hidden>
       <span data-i18n="sideChosen"></span>
       <button id="back" class="text-btn" data-i18n="sideBack"></button>
@@ -75,6 +80,40 @@
       </div>
     </details>
   </main>
+  <section id="bili-workbench" aria-labelledby="bili-title" hidden>
+    <div class="work-heading">
+      <button id="bili-back" class="text-btn" data-i18n="sideBack"></button>
+      <div><h1 id="bili-title"></h1><small id="bili-count"></small></div>
+      <button id="bili-refresh" class="text-btn" data-i18n="batchRefresh"></button>
+    </div>
+    <div class="work-body">
+      <button id="bili-new" hidden data-i18n="batchNew"></button>
+      <div id="bili-tabs" class="work-tools" role="group"></div>
+      <div class="work-input"><input id="bili-search" type="search" data-i18n-placeholder="batchSearch"><button id="bili-clear-search" class="text-btn" data-i18n="batchClearSearch"></button></div>
+      <div class="work-input"><input id="bili-range" type="text" data-i18n-placeholder="batchRange"><button id="bili-apply" data-i18n="batchApply"></button></div>
+      <div class="work-tools">
+        <button id="bili-all"></button><button id="bili-from" data-i18n="batchFrom" hidden></button>
+        <button id="bili-invert" data-i18n="batchInvert"></button><button id="bili-clear" data-i18n="batchClear"></button>
+      </div>
+      <p id="bili-note" role="status"></p>
+      <div id="bili-rows"></div>
+      <div id="bili-pages" class="work-tools" hidden><button id="bili-next" data-i18n="batchNext"></button><button id="bili-load-all" data-i18n="batchLoadAll"></button></div>
+    </div>
+    <div class="work-policy">
+      <div class="policy-summary"><span id="bili-summary"></span><button id="bili-adjust" class="text-btn" aria-controls="bili-policy" aria-expanded="false" data-i18n="batchAdjust"></button></div>
+      <div id="bili-policy" hidden>
+        <label><span data-i18n="batchMode"></span><select id="bili-mode"></select></label>
+        <label><span data-i18n="batchQuality"></span><select id="bili-quality"></select></label>
+        <label><span data-i18n="batchCodec"></span><select id="bili-codec"></select></label>
+        <label><span data-i18n="batchAudio"></span><select id="bili-audio"></select></label>
+        <div class="work-tools"><button id="bili-folder" data-i18n="batchTemp"></button><button id="bili-default" hidden data-i18n="folderReset"></button></div>
+        <label class="policy-flag"><input id="bili-subfolder" type="checkbox"><span data-i18n="batchSubfolder"></span></label>
+        <label class="policy-flag"><input id="bili-prefix" type="checkbox"><span data-i18n="batchPrefix"></span></label>
+      </div>
+      <button id="bili-start" class="primary" disabled></button>
+    </div>
+  </section>
+  <dialog id="folder-fallback"><p data-i18n="folderDenied"></p><form method="dialog"><button value="cancel" data-i18n="sideBack"></button><button class="primary" value="browser" data-i18n="folderContinue"></button></form></dialog>
   <section id="playback-view" hidden>
     <button id="back-to-resources" class="text-btn" data-i18n="playbackBack"></button>
     <iframe id="sidebar-playback" title="Playback"></iframe>

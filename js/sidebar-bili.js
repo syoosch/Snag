@@ -151,8 +151,8 @@ globalThis.SnagBili = (() => {
         let playing;
         function track(item) {
             if (!item) return;
-            return { id:item.id, baseUrl:item.baseUrl || item.base_url, backupUrl:(item.backupUrl || item.backup_url || []).slice(0,4),
-                height:item.height, codecs:item.codecs, frameRate:item.frameRate || item.frame_rate, bandwidth:item.bandwidth, size:item.size };
+            return { id:item.id, baseUrl:item.baseUrl || item.base_url, backupUrl:item.backupUrl || item.backup_url || [],
+                height:item.height, codecs:item.codecs, codecid:item.codecid, frameRate:item.frameRate || item.frame_rate, bandwidth:item.bandwidth, size:item.size };
         }
         function playbackStatus(supported) {
             const quality = read("getQuality"), address = read("getMediaInfo")?.playUrl;
@@ -163,6 +163,8 @@ globalThis.SnagBili = (() => {
         }
         let videoInfo = window.__playinfo__?.data;
         let dash = videoInfo?.dash, episode, supported, menuCid, playback;
+        let batchRestricted = false;
+        const restricted = (...entries) => entries.some(entry => [entry?.is_drm,entry?.is_preview].some(flag => Number(flag) > 0 || flag === "true"));
         if (route.bangumi) {
             const result = window.__PLAYURL_HYDRATE_DATA__?.result;
             const business = result?.play_view_business_info;
@@ -183,6 +185,8 @@ globalThis.SnagBili = (() => {
                 playerDuration:Number.isFinite(main?.duration) ? main.duration : 0};
             const sameEpisode = !live.cid || String(live.cid) === String(first.cid);
             videoInfo = active?.video_info || (sameEpisode ? vid : null);
+            batchRestricted = restricted(active,active?.video_info,manifest,sameEpisode && result,sameEpisode && business,
+                sameEpisode && vid,sameEpisode && window.__PLAYURL_HYDRATE_DATA__,window.__playinfo__,window.__playinfo__?.data);
             const protectedMedia = !!(main?.mediaKeys || videoInfo?.is_drm);
             dash = protectedMedia || videoInfo?.is_preview ? null : active?.video_info?.dash || active?.dash || (sameEpisode && vid?.dash) || dash;
             supported = read("getSupportedQualityList");
@@ -219,7 +223,9 @@ globalThis.SnagBili = (() => {
             const initialMatches = firstUrl ? /\/(\d+)(?:_[a-z]+\d+)?-\d+-\d+\.m4s(?:[?#]|$)/i.exec(firstUrl)?.[1] === cid :
                 !!initialCid && String(initialCid) === cid;
             videoInfo = observed || liveInfo || (initialMatches && initial);
-            const protectedMedia = main?.mediaKeys || liveInfo?.is_drm || liveInfo?.is_preview || (initialMatches && (initial?.is_drm || initial?.is_preview));
+            batchRestricted = !!observed?.restricted || restricted(samePart && active,samePart && manifest,liveInfo,
+                initialMatches && initial,initialMatches && window.__playinfo__);
+            const protectedMedia = main?.mediaKeys || observed?.restricted || liveInfo?.is_drm || liveInfo?.is_preview || (initialMatches && (initial?.is_drm || initial?.is_preview));
             dash = protectedMedia ? null : videoInfo?.dash || (samePart && (active?.dash || manifest?.dash)) || initial?.dash;
             menuCid = protectedMedia ? null : cid;
             if (samePart && !protectedMedia) {
@@ -236,8 +242,12 @@ globalThis.SnagBili = (() => {
         const ids = Array.isArray(supported) && supported.length ? supported.map(Number) : [...names.keys()];
         const formats = [...new Set(ids)].filter(id => Number.isSafeInteger(id) && id > 0).slice(0,64)
             .map(id => ({id,name:String(names.get(id) || "").slice(0,64)}));
-        return { page:location.href, knowsRoute:typeof snagBiliRoute === "function", observesLists:typeof window.__snagBiliList === "function",
-            selection, pending, info, playing, episode, menuCid, playback, formats, dash:dash && {
+        const season = data?.ugc_season || state?.ugc_season;
+        const catalogHint = !route.list && matches(data) && (season?.sections?.length || data.pages?.length > 1 || data.videos > 1) ?
+            {key:season ? 'ugc/'+season.id : 'video/'+(data.bvid || route.id),title:season?.title || data.title,
+                count:season?.ep_count || season?.sections?.reduce((n,s)=>n+(s.episodes?.length || 0),0) || data.pages?.length || data.videos} : null;
+        return { page:location.href, catalogHint, knowsRoute:typeof snagBiliRoute === "function", observesLists:typeof window.__snagBiliList === "function",
+            selection, pending, info, playing, episode, menuCid, playback, formats, batchRestricted, dash:dash && {
             duration:dash.duration,
             video:dash.video?.slice(0,128).map(track), audio:dash.audio?.slice(0,32).map(track),
             flac:{audio:track(dash.flac?.audio)}, dolby:{audio:dash.dolby?.audio?.slice(0,16).map(track)} } };
