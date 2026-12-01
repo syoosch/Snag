@@ -4,6 +4,7 @@ const retention = 10 * 60 * 1000;
 const jobs = new Map(), garbage = new Map(), saves = new Map();
 const MAX_ACTIVE_JOBS = 2;
 const waitingJobs = new Set();
+const acceptedImageBatches = new Set();
 const retryable = new Set(['mediaSourceFailed','mediaSaveFailed','mediaFolderAccess','mediaBadFile','mediaSegmentIncomplete','mediaSegmentUnavailable','mediaSegmentQuality']);
 const jobName = /^job-[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/;
 let root, recentTimer;
@@ -66,10 +67,17 @@ async function discard(job) {
     }
     job.ready = []; job.counts = []; job.partCounts = []; job.totalParts = 0;
 }
+async function forgetImageRetry(job) {
+    if (!job.retryStored) return;
+    await ImageBatchRetries.remove(job.id).catch(console.warn);
+    job.retryStored = false;
+}
 function view(job) {
     const {id,key,tabId,windowId,title,mode,state,error,sourceFailure,expires,fileId,total} = job;
     return {id,key,tabId,windowId,title,mode,state,error,sourceFailure,expires,fileId,total,result:job.result,segmentProgress:job.segmentProgress,
+        sourceUrl:job.sourceUrl,sourceIncognito:job.sourceIncognito,replacesFileId:job.replacesFileId,filename:job.filename,destination:job.savedDestination,
         totalParts:job.totalParts,completedParts:job.partCounts?.reduce((sum,n) => sum+n,0),canRetry:state === 'failed' && !!job.request,
+        imageBatch:job.imageBatch,batchTitle:job.batchTitle,retryStored:job.retryStored,
         bytes:job.counts.reduce((a,b) => a+b,0)};
 }
 function notify(immediate = false) {
@@ -617,10 +625,11 @@ function outputName(name,ext) {
 async function save(job,file,name,signal) {
     const bytes = file instanceof Blob ? file : await file.getFile();
     const target = job.request.destination;
+    job.savedDestination = {folder:target?.handle?.name || '',path:target?.path || ''};
     signal.throwIfAborted();
     job.state = 'saving'; notify(true);
     if (target?.handle) {
-        try { await SnagFolders.write(target.handle,target.path,name,bytes,signal); }
+        try { job.filename = await SnagFolders.write(target.handle,target.path,name,bytes,signal); }
         catch (error) { signal.throwIfAborted(); throw new Error(error.name === 'NotAllowedError' ? 'mediaFolderAccess' : 'mediaSaveFailed'); }
         return;
     }
@@ -638,6 +647,7 @@ async function save(job,file,name,signal) {
         signal.throwIfAborted();
         id = await bridge('save',{url,name,saveAs:job.request.saveAs});
         job.fileId = id;
+        notify(true);
         // The terminal event may race the download() callback on tiny files.
         const changed = new Promise(resolve => saves.set(id,resolve));
         const item = await bridge('downloadState',{id});
@@ -648,12 +658,19 @@ async function save(job,file,name,signal) {
         try {
             if (!event) event = await changed;
             if (event.state !== 'complete') throw new Error(event.error === 'USER_CANCELED' || signal.aborted ? 'mediaCancelled' : 'mediaSaveFailed');
+            const saved = event.filename ? event : await bridge('downloadState',{id}).catch(() => null);
+            job.filename = saved?.filename || name;
         } finally { signal.removeEventListener('abort',cancelled); }
     } finally { saves.delete(id); URL.revokeObjectURL(url); }
 }
 async function prepareOutput(job,signal,tryManifest) {
     const req = job.request;
     job.directory ||= await root.getDirectoryHandle(job.id,{create:true});
+    const inline = req.files[0];
+    if (inline?.inline && !inline.local) {
+        inline.local = await (await fetch(inline.url,{signal})).blob();
+        inline.size = inline.local.size;
+    }
     if (req.youtube && !job.plan) {
         if (tryManifest) job.plan = await youtubeManifest(req,signal);
         if (!job.plan && req.youtube.codec && req.mode !== 'audio') throw new Error('mediaCodecUnavailable');
@@ -707,6 +724,7 @@ async function processJob(job) {
         await save(job,outputFile,outputName(req.title,result.ext),signal);
         job.result = {size:outputFile.size,ext:result.ext,codec:result.codec};
         if (job.plan?.tracks?.[0]?.imageResult) job.result.image=job.plan.tracks[0].imageResult;
+        await forgetImageRetry(job);
         await discard(job);
         job.state = 'done'; job.expires = Date.now() + retention;
         for (const tab of job.legacyTabs || []) MediaLegacy.receipt(tab,null,'done');
@@ -714,6 +732,7 @@ async function processJob(job) {
     } catch (error) {
         job.fileId = null;
         if (signal.aborted || error.message === 'mediaCancelled' || /user.*cancel|cancel.*user/i.test(error.message)) {
+            await forgetImageRetry(job);
             await discard(job); jobs.delete(job.id);
         } else {
             const key = error.name === 'QuotaExceededError' ? 'mediaSpace' : error.message;
@@ -727,9 +746,11 @@ async function processJob(job) {
                 job.plan = null; job.sizes = []; job.total = 0;
             }
             if (!retryable.has(job.error)) {
+                await forgetImageRetry(job);
                 await discard(job);
                 job.request = job.plan = null;
             }
+            if (job.imageBatch && job.request) job.retryStored = await ImageBatchRetries.remember(job).catch(() => false);
         }
     } finally {
         job.task = null;
@@ -745,7 +766,8 @@ function validateRequest(req) {
         if (req.files.length || !/^[\w-]{11}$/.test(q.videoId) || !Number.isInteger(q.height) || q.height < 1 || q.height > 16384 ||
             !Number.isFinite(q.fps) || q.fps < 0 || q.fps > 240 || !Number.isFinite(q.duration) || q.duration <= 0 ||
             (q.manifests != null && (!Array.isArray(q.manifests) || q.manifests.length > 2))) throw new Error('mediaBadFile');
-    } else if (!req.files.length || req.files.some(f => !f || !f.local && !f.recording && !/^https?:\/\//i.test(f.url))) {
+    } else if (!req.files.length || req.files.some(f => !f || !f.local && !f.recording && !/^https?:\/\//i.test(f.url) &&
+        !(f.kind === 'image' && f.inline && /^data:image\/[\w.+-]+;base64,/i.test(f.url)))) {
         throw new Error('mediaBadFile');
     }
 }
@@ -760,11 +782,14 @@ function drainQueue() {
         active++;
     }
 }
-function enqueue(job) {
+function queue(job) {
     clearTimeout(job.expiryTimer);
     job.state = 'queued'; job.error = null; job.sourceFailure = null; job.expires = 0;
     job.segmentProgress = undefined;
     waitingJobs.add(job);
+}
+function enqueue(job) {
+    queue(job);
     drainQueue();
     notify(true);
     return view(job);
@@ -772,6 +797,76 @@ function enqueue(job) {
 function activeCopy(request) {
     return [...jobs.values()].find(j => j.tabId === request.tabId && j.key === request.key && j.mode === request.mode && j.request?.imageBatch === request.imageBatch &&
         (j.task || j.state === 'queued'));
+}
+function newJob(req,id = 'job-' + crypto.randomUUID()) {
+    const {key,title,tabId,windowId,mode,sourceUrl,sourceIncognito,imageBatch,batchTitle,replacesFileId} = req;
+    const savedDestination = {folder:req.destination?.handle?.name || '',path:req.destination?.path || ''};
+    const job = {id,key,title,tabId,windowId,mode,sourceUrl,sourceIncognito,imageBatch,batchTitle,replacesFileId,savedDestination,request:req,ready:[],counts:[]};
+    jobs.set(id,job);
+    return job;
+}
+async function startImageBatch(req) {
+    if (!req?.imageBatch || !Array.isArray(req.items) || !req.items.length) throw new Error('mediaBadFile');
+    if (acceptedImageBatches.has(req.imageBatch)) return req.imageBatch;
+    const destination = await SnagFolders.resolve(req.destination);
+    const needsPermission = destination?.handle && !await SnagFolders.permission(destination.handle);
+    const {tabId,windowId,sourceUrl,sourceIncognito,imageBatch,batchTitle} = req;
+    const requests = req.items.map(item => {
+        const request = {key:item.key,title:item.title,files:[item.file],mode:'full',saveAs:false,destination,
+            tabId,windowId,sourceUrl,sourceIncognito,imageBatch,batchTitle};
+        validateRequest(request);
+        if (item.file.kind !== 'image') throw new Error('mediaBadFile');
+        return request;
+    });
+    // Resolving a shared folder is asynchronous. Two deliveries of the same confirmation
+    // can overlap there; admission and creation of every row below happen in one turn.
+    if (acceptedImageBatches.has(imageBatch)) return imageBatch;
+    acceptedImageBatches.add(imageBatch);
+    const batchJobs = requests.map(request=>newJob(request));
+    if (needsPermission) {
+        for (const job of batchJobs) Object.assign(job,{state:'failed',error:'mediaFolderAccess',expires:Date.now()+retention});
+        await Promise.all(batchJobs.map(async job=>{
+            job.retryStored = await ImageBatchRetries.remember(job).catch(() => false);
+        }));
+        notify(true);
+        return {needsPermission:true,keys:batchJobs.map(job=>job.id)};
+    }
+    for (const job of batchJobs) queue(job);
+    drainQueue();
+    notify(true);
+    return imageBatch;
+}
+async function failedImages(batch,ids) {
+    if (!Array.isArray(ids) || !ids.length) return [];
+    const stored = new Map((await ImageBatchRetries.rows(batch)).map(row=>[row.id,row]));
+    const failed = [];
+    for (const id of new Set(ids)) {
+        const job = jobs.get(id);
+        if (job) {
+            if (job.imageBatch === batch && job.state === 'failed' && !job.task && job.request) failed.push(job);
+        } else if (stored.has(id)) {
+            const restored = newJob(stored.get(id).request,id);
+            Object.assign(restored,{state:'failed',retryStored:true,expires:Date.now()+retention});
+            failed.push(restored);
+        }
+    }
+    return failed;
+}
+async function imageBatchControl(m) {
+    const failed = await failedImages(m.id,m.keys);
+    if (m.op === 'imageBatchFolder') {
+        const handle = failed.find(job=>job.request.destination?.handle)?.request.destination.handle;
+        return handle && SnagFolders.issueTicket(handle);
+    }
+    let count = 0;
+    for (const job of failed) {
+        if (job.state !== 'failed' || job.task) continue;
+        if (m.browserFallback) job.request.destination = {path:''};
+        queue(job); count++;
+    }
+    drainQueue();
+    notify(true);
+    return count;
 }
 async function command(m) {
     await initialized;
@@ -781,6 +876,8 @@ async function command(m) {
     if (m.op === 'list') return [...jobs.values()].map(view).concat(BiliBatches.views());
     if (m.op === 'catalog') return BiliAPI.catalog(m.request);
     if (m.op === 'imagePreview') return sendImagePreview(m.request);
+    if (m.op === 'imageBatchStart') return startImageBatch(m.request);
+    if (m.op === 'imageBatchRetry' || m.op === 'imageBatchFolder') return imageBatchControl(m);
     if (m.op === 'batchStart') return BiliBatches.start(m.request);
     if (m.op === 'batchControl') return BiliBatches.control(m);
     if (m.op === 'start') {
@@ -789,8 +886,7 @@ async function command(m) {
         req.destination = await SnagFolders.resolve(req.destination);
         const duplicate = activeCopy(req);
         if (duplicate) return view(duplicate);
-        const job = {id:'job-' + crypto.randomUUID(),key:req.key,title:req.title,tabId:req.tabId,windowId:req.windowId,mode:req.mode,request:req,ready:[],counts:[]};
-        jobs.set(job.id,job); return enqueue(job);
+        return enqueue(newJob(req));
     }
     const job = jobs.get(m.id);
     if (!job) return;
@@ -817,6 +913,7 @@ async function command(m) {
     if (m.op === 'cancel' || m.op === 'clear') {
         if (!job.task) {
             waitingJobs.delete(job); jobs.delete(job.id); clearTimeout(job.expiryTimer);
+            await forgetImageRetry(job);
             await discard(job); notify(true); return;
         }
         job.controller.abort();

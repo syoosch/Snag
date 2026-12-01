@@ -8,10 +8,11 @@ globalThis.BiliBatches = (() => {
     function views() {
         return [...batches.values()].map(b => ({
             id:b.id,batch:true,title:b.title,state:b.state,limit:b.limit,catalog:b.catalog,mode:b.policy.mode,
+            sourceUrl:b.sourceUrl,sourceIncognito:b.sourceIncognito,
             destination:{folder:b.target.handle?.name || '',path:b.target.path},
             rows:b.rows.map(row => ({
                 key:row.item.key,title:row.item.title,state:row.state,error:row.error,code:row.code,
-                quality:row.quality,codec:row.codec,audioCodec:row.audioCodec,size:row.size,fileId:row.fileId
+                quality:row.quality,codec:row.codec,audioCodec:row.audioCodec,size:row.size,fileId:row.fileId,filename:row.filename
             })),current:b.job && view(b.job)
         }));
     }
@@ -59,7 +60,7 @@ globalThis.BiliBatches = (() => {
             }
             const file = result.output instanceof Blob ? result.output : await result.output.getFile();
             await save(job,file,outputName(job.request.title,result.ext),signal);
-            Object.assign(row,{state:'done',size:file.size,fileId:job.fileId,codec:row.codec || result.codec});
+            Object.assign(row,{state:'done',size:file.size,fileId:job.fileId,filename:job.filename,codec:row.codec || result.codec});
         } catch (error) {
             const code = error.code || error.sourceFailure?.status;
             if (signal.aborted) row.state = b.cancelled ? 'removed' : 'queued';
@@ -91,7 +92,8 @@ globalThis.BiliBatches = (() => {
         if (!unique.size) throw new Error('mediaBadFile');
         const rows = [...unique.values()], id = 'batch-'+crypto.randomUUID();
         const digits = rows.reduce((n,r) => Math.max(n,String(r.index).length),3);
-        batches.set(id,{id,title:req.title,catalog:req.catalog,rows,digits,target,policy:req.policy,captured:req.captured,state:'running'});
+        batches.set(id,{id,title:req.title,catalog:req.catalog,rows,digits,target,policy:req.policy,captured:req.captured,
+            sourceUrl:req.sourceUrl,sourceIncognito:req.sourceIncognito,state:'running'});
         notify(true); wake();
         return id;
     }

@@ -227,9 +227,6 @@
   "sideGone": {
     "message": "That element is no longer on the page."
   },
-  "sideUnavailable": {
-    "message": "Open a regular web page to pick resources."
-  },
   "sideAdvertisement": {
     "message": "Advertisement"
   },
@@ -244,9 +241,6 @@
   },
   "sideWaiting": {
     "message": "This item is selected. Play the video or load the image. A matching file will appear here if found."
-  },
-  "sideEmpty": {
-    "message": "Play the media for a few seconds, then choose Rescan or Reload page."
   },
   "sidePaused": {
     "message": "Capture is paused."

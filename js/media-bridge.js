@@ -143,11 +143,11 @@ function isMediaRuleId(id) { return id >= mediaRuleBase && id < mediaRuleBase + 
                     return;
                 case 'save': {
                     if (!m.url.startsWith('blob:' + new URL(hostUrl).protocol + '//' + prefix + '/')) throw new Error('mediaSaveFailed');
-                    return chrome.downloads.download({url:m.url,filename:m.name,saveAs:!!m.saveAs,conflictAction:'uniquify'});
+                    return SnagDownloadHistory.saveManaged({url:m.url,filename:m.name,saveAs:!!m.saveAs,conflictAction:'uniquify'});
                 }
                 case 'downloadState': {
                     const [item] = await chrome.downloads.search({id:m.id});
-                    return item && {state:item.state,error:item.error};
+                    return item && {state:item.state,error:item.error,filename:item.filename};
                 }
                 case 'cancelSave': await chrome.downloads.cancel(m.id); return;
                 case 'recordingRead':
@@ -159,12 +159,23 @@ function isMediaRuleId(id) { return id >= mediaRuleBase && id < mediaRuleBase + 
         }
         if (page === toolUrl && m.op === 'warm') { await ensureHost(); return; }
         if (page !== panelUrl) throw new Error('mediaUnavailable');
-        if (!['start','list','cancel','retry','retryFolder','clear','catalog','batchStart','batchControl','imagePreview'].includes(m.op)) throw new Error('mediaUnavailable');
+        if (!['start','list','cancel','retry','retryFolder','clear','catalog','batchStart','batchControl','imagePreview',
+            'imageBatchStart','imageBatchFolder','imageBatchRetry'].includes(m.op)) throw new Error('mediaUnavailable');
+        if (m.op === 'imageBatchStart') {
+            const {items,tabId} = m.request;
+            // Only inferred originals need the size/type/URL checks used by sidebarPageFiles.
+            // Perform that step here so the sending sidebar can close as soon as it posts the batch.
+            if (!G.enable || G.damn && G.damnUrlSet.has(tabId) || (G.blockUrlWhite ? !G.blockUrlSet.has(tabId) : G.blockUrlSet.has(tabId)))
+                throw new Error('mediaUnavailable');
+            for (const {file} of items) if (file.imageVersions) file.imageVersions = file.imageVersions.filter(candidate =>
+                !candidate.upgrade || !!sidebarPageFile({url:candidate.url,kind:'image'},tabId,true));
+        }
         if (m.op === 'list' && !await hasHost() && !creating) return [];
         await ensureHost();
         const command = {op:m.op,id:m.id};
-        if (['start','retry','catalog','batchStart','imagePreview'].includes(m.op)) command.request = m.request;
-        if (m.op === 'retry' && m.browserFallback === true) command.browserFallback = true;
+        if (['start','retry','catalog','batchStart','imagePreview','imageBatchStart'].includes(m.op)) command.request = m.request;
+        if (['retry','imageBatchRetry'].includes(m.op) && m.browserFallback === true) command.browserFallback = true;
+        if (m.op === 'imageBatchFolder' || m.op === 'imageBatchRetry') command.keys = m.keys;
         if (m.op === 'batchControl') Object.assign(command,{action:m.action,key:m.key});
         const result = await send(command);
         if (!result?.ok) throw new Error(result?.error || 'mediaUnavailable');

@@ -73,6 +73,11 @@ test('Snag · 安装欢迎页与使用指南', async t => {
     t.check('点开始后关闭欢迎页，原网页的视频直接出现在原生侧栏', true);
     t.check('原生侧栏内的页面标题与浏览器登记的全名、简称一致', await panel.eval('document.title') === meta[0]);
     await click(panel, '#more summary');
+    const menuSizes = await panel.eval(`Array.from(document.querySelectorAll('#more .menu > *'), item => {
+        const {fontSize, lineHeight} = getComputedStyle(item);
+        return [fontSize, lineHeight, item.offsetHeight].join(' / ');
+    })`);
+    t.check('更多菜单三项的字号、行高和点击区域高度一致', menuSizes.length === 3 && new Set(menuSizes).size === 1, menuSizes);
     await click(panel, '#more a');
     const reopened = await browser.waitPage(/\/install\.html\?guide$/);
     assert.ok(reopened, '侧栏菜单应打开使用指南');

@@ -298,10 +298,11 @@ test('分片进度、有限重试和离屏任务清理',async t => {
         assert.ok(await until(()=>panel.eval(card+'.querySelector(".job-message").textContent.includes("4/116") && '+card+'.querySelector(".job-message").textContent.includes("3%") && '+
             card+'.querySelector(".download-state").textContent.includes(bytes('+progress.bytes+')) && '+
             'document.documentElement.scrollWidth<=innerWidth && '+button+'.getBoundingClientRect().right<=innerWidth')));
-        await panel.eval('selectFilter("image")');
-        assert.ok(await panel.eval('document.querySelector("#media-tasks .task-item").textContent.includes(bytes('+progress.bytes+')) && '+
-            'document.documentElement.scrollWidth<=innerWidth'));
-        await panel.eval('selectFilter("video")');
+        await panel.eval('document.querySelector("[data-filter=image]").click(); $id("downloads-toggle").click()');
+        const task = 'document.querySelector('+JSON.stringify('#downloads-active .download-entry[data-id="'+progress.id+'"] > summary')+')';
+        assert.ok(await until(()=>panel.eval(task+'?.innerText.includes("4/116") && '+task+'.innerText.includes("3%") && '+
+            task+'.innerText.includes(bytes('+progress.bytes+')) && '+task+'.getBoundingClientRect().right<=innerWidth')));
+        await panel.eval('$id("downloads-close").click(); document.querySelector("[data-filter=video]").click()');
     }
     for (const i of [6,5,4,7]) held.get(i)();
     const ordered = await b.download(before,35000);

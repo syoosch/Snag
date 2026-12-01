@@ -65,24 +65,53 @@ async function withDestination(batch,override,run,config) {
     if (choice === 'local') return SnagFolders.share(handle,ticket => run({ticket,saveAs:false}));
     if (choice === 'browser') return run(browser);
 }
-async function startMedia(group,mode = 'full',retryJob,destination) {
+function imageRequest(group) {
+    const track = choice(group), data = downloadData(track);
+    const file = track.record.inline ? {url:track.record.url,inline:true,ext:SnagFormat.extension(track.record),kind:'image'} :
+        {...mediaFile(track,group),imageVersions:imageFiles(group)};
+    return {key:track.key,title:G.TitleName && data.downFileName || title(group,track.record,data.downFileName),file};
+}
+async function retryImageBatch(id,keys) {
+    const ticket = await mediaCommand('imageBatchFolder',{id,keys});
+    if (ticket) {
+        const answer = await folderChoice(await SnagFolders.takeTicket(ticket));
+        if (!['browser','local'].includes(answer)) return 0;
+        return mediaCommand('imageBatchRetry',{id,keys,browserFallback:answer === 'browser'});
+    }
+    return mediaCommand('imageBatchRetry',{id,keys});
+}
+function usesSeparateAudio(group,track) {
+    return group.kind === 'video' && (track.separate || group.biliId && !track.episodeCid);
+}
+function defaultAudioTrack(group) {
+    return group.tracks.find(t => t.kind === 'audio' && t.defaultAudio) || group.tracks.find(t => t.kind === 'audio');
+}
+async function startMedia(group,mode = 'full',retryJob,destination,replacesFileId) {
     if (tierRequests.get(group.key)?.pending) return;
-    if (!destination) return withDestination(false,null,target => startMedia(group,mode,retryJob,target));
+    if (!destination) return withDestination(false,null,target => startMedia(group,mode,retryJob,target,replacesFileId));
     const track = choice(group), id = tabId;
     if (retryJob && (retryJob.tabId !== id || retryJob.key !== track.key || retryJob.mode !== mode)) return;
-    const submit = request => retryJob ? mediaCommand('retry',{id:retryJob.id,request}) : mediaCommand('start',{request});
+    const source = {sourceUrl:sourcePageUrl,sourceIncognito:sourcePagePrivate,replacesFileId};
+    const submit = data => {
+        const request = {...source,...data};
+        return retryJob ? mediaCommand('retry',{id:retryJob.id,request}) : mediaCommand('start',{request});
+    };
+    if (track.record.inline && group.kind === 'image') {
+        const {file,key,title} = imageRequest(group);
+        return submit({tabId:id,windowId,key,title,mode,files:[file],saveAs:destination.saveAs,destination});
+    }
     if (track.segments) {
         return submit({tabId:id,windowId,key:track.key,title:title(group,track.record),mode,
             youtube:track.segments,files:[],saveAs:destination.saveAs,destination});
     }
-    const split = group.kind === 'video' && (track.separate || group.biliId && !track.episodeCid);
-    const sound = split && (group.tracks.find(t => t.kind === 'audio' && t.defaultAudio) || group.tracks.find(t => t.kind === 'audio'));
+    const split = usesSeparateAudio(group,track);
+    const sound = split && defaultAudioTrack(group);
     if (split && !sound && mode !== 'video') {
         await rescan();
         if (id !== tabId) return;
         render();
         const updated = groups.find(g => g.key === group.key);
-        if (updated?.tracks.some(t => t.kind === 'audio')) return startMedia(updated,mode,retryJob,destination);
+        if (updated?.tracks.some(t => t.kind === 'audio')) return startMedia(updated,mode,retryJob,destination,replacesFileId);
         say(i18n.mediaNoAudio); return;
     }
     const pair = group.kind === 'video' && !!sound && sound !== track;
@@ -173,33 +202,6 @@ function jobActions(box,job,showFile = false,retry) {
 function cardJob(track) {
     const matching = mediaJobs.filter(j => j.tabId === tabId && j.key === track.key);
     return matching.findLast(activeJob) || matching.at(-1);
-}
-function renderOtherJobs() {
-    const panel = $id('media-tasks');
-    const shown = new Set();
-    for (const row of rows.values()) {
-        if (row.group.playerOnly) continue;
-        const job = cardJob(choice(row.group));
-        if (job) shown.add(job.id);
-    }
-    const others = mediaJobs.filter(j => !shown.has(j.id) && (j.windowId == null || j.windowId === windowId));
-    const signature = JSON.stringify(others);
-    if (panel.dataset.signature === signature) return;
-    panel.dataset.signature = signature; panel.hidden = !others.length;
-    const list = panel.querySelector('div');
-    const prior = new Map([...list.children].map(node=>[node.dataset.job,node]));
-    const keep = new Set();
-    for (const [index,job] of others.entries()) {
-        let entry;
-        if (job.batch) entry = BiliWorkbench.consoleCard(job,prior.get(job.id));
-        else {
-            entry = el('div',null,'task-item'); entry.append(el('strong',job.title));
-            const actions = el('div'); entry.append(actions); jobActions(actions,job,true);
-        }
-        entry.dataset.job = job.id; keep.add(entry);
-        if (list.children[index] !== entry) list.insertBefore(entry,list.children[index] || null);
-    }
-    for (const old of prior.values()) if (!keep.has(old)) old.remove();
 }
 function attachDownloadModes(row) {
     const menu = row.node.querySelector('.download-modes');

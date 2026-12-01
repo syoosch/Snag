@@ -153,10 +153,12 @@ test('播放器识别与广告切换', async t => {
     const sound = fixture('preview-audio.m4s');
     const vision = cdn.replace('whole','picture'), audio = cdn.replace('whole','sound');
     const files = [{...format,url:vision,audioQuality:undefined,mimeType:'video/mp4; codecs="avc1.42c01e"'},
+        {url:cdn.replace('whole','alternate'),mimeType:'audio/mp4; codecs="mp4a.40.2"',contentLength:String(3*sound.length)},
         {url:audio,mimeType:'audio/mp4; codecs="mp4a.40.2"',contentLength:String(sound.length),audioTrack:{audioIsDefault:true}},
         {...format,url:cdn+'&range=0-12'}, {...format,url:cdn+'&drm=1',drmFamilies:['protected']}, {...format,url:null,signatureCipher:'unused'}];
     await yt.eval('response.streamingData='+JSON.stringify({adaptiveFormats:files})+'; document.dispatchEvent(new Event("yt-navigate-finish"))');
-    await wait(yp,'groups.find(g=>g.kind==="video")?.tracks.filter(t=>t.separate).length===2','two direct tracks and no partial or protected files');
+    await wait(yp,'groups.find(g=>g.kind==="video")?.tracks.filter(t=>t.separate).length===3','picture and both audio tracks are available');
+    assert.ok(await yp.eval(first+'.querySelector(".file-size").textContent===i18n("sideEstimatedSize",bytes('+ (movie.length+sound.length) +'))'));
     const target = await until(async () => (await b.targets()).find(t => t.url === b.url('media-host.html')));
     const host = await b.attach(target.targetId), fetched = new Set();
     let merged;
@@ -176,6 +178,7 @@ test('播放器识别与广告切换', async t => {
     await yt.eval('response.streamingData.formats='+JSON.stringify([format])+'; document.dispatchEvent(new Event("yt-navigate-finish"))');
     await wait(yp,'groups.some(g=>g.tracks.some(t=>t.record.url==='+JSON.stringify(cdn)+'))','combined version appears');
     await yp.eval(`(() => {const g=groups.find(g=>g.kind==="video"),s=document.querySelector("#cards .encoding-options:not([hidden]) .encoding, #cards .quality:not([hidden])");s.value=g.tracks.find(t=>t.record.url===${JSON.stringify(cdn)}).key;s.dispatchEvent(new Event("change"));})()`);
+    assert.ok(await yp.eval(first+'.querySelector(".file-size").textContent===bytes('+movie.length+')'));
     fetched.clear();
     const wholeBefore = b.files();
     await yp.eval(first+'.querySelector(".download").click()');

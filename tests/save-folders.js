@@ -130,7 +130,11 @@ test('双模式保存位置、授权、临时覆盖与同名写入',async t => {
         await h.eval('localStorage.setItem("testExpiredWrite","yes")'); await save('film.mp4');
         const id = await until(()=>other.eval('mediaJobs.find(j=>j.state==="failed" && j.error==="mediaFolderAccess")?.id'));
         assert.ok(id);
-        const selector = '#media-tasks [data-job="'+id+'"] .text-btn';
+        if (await other.eval('$id("downloads-panel").hidden')) await gesture(other,'#downloads-toggle');
+        const entry = '#downloads-history .download-entry[data-id="'+id+'"]';
+        await check(other,'!!document.querySelector('+JSON.stringify(entry)+')');
+        await gesture(other,entry+' > summary');
+        const selector = entry+' [data-action="retry"]';
         await check(other,'document.querySelector('+JSON.stringify(selector)+')?.textContent===i18n.retryDownload');
         return {id,selector};
     }
@@ -198,15 +202,22 @@ test('双模式保存位置、授权、临时覆盖与同名写入',async t => {
     await click(p,'bili-start');
     const waitFiles = async folder => assert.ok(await until(async()=>Object.keys(await opfsFiles(p,folder)).length===2),folder);
     await waitFiles('One batch/Batch title');
-    const showsFolder = folder => check(p,'[...document.querySelectorAll("#media-tasks .console-folder")].some(e=>e.getClientRects().length && e.textContent===i18n("batchDestination",'+JSON.stringify(folder)+'))');
-    await showsFolder('One batch / Batch title');
+    async function showsFolder(folder,completedCount) {
+        await gesture(p,'#downloads-toggle');
+        const entries = '#downloads-history .download-entry[data-kind=bili]';
+        await check(p,'document.querySelectorAll('+JSON.stringify(entries)+').length==='+completedCount);
+        await gesture(p,entries+' > summary');
+        await check(p,'document.querySelector('+JSON.stringify(entries+'[open] .download-location')+')?.innerText==='+JSON.stringify(folder));
+        await gesture(p,'#downloads-close');
+    }
+    await showsFolder('One batch / Batch title',1);
     assert.deepEqual(Object.keys(await opfsFiles(p,'One batch/Batch title')).sort(),['001 - Batch title · One.mp4','002 - Batch title · Two.mp4']);
     assert.equal(await p.eval('SnagFolders.settings().then(c=>c.handle.name)'),'Local target');
     await chooseAll();
     await check(p,'$id("bili-destination").textContent===i18n("batchDestination","Local target / Batch title")');
     await p.eval('window.grants=[];FileSystemHandle.prototype.queryPermission=async()=>"prompt";FileSystemHandle.prototype.requestPermission=async function(){grants.push(navigator.userActivation.isActive);return "granted"}');
     await gesture(p,'#bili-start'); await waitFiles('Local target/Batch title');
-    await showsFolder('Local target / Batch title');
+    await showsFolder('Local target / Batch title',2);
     assert.deepEqual(await p.eval('grants'),[true]);
     await chooseAll();
     await p.eval('FileSystemHandle.prototype.requestPermission=async()=>{grants.push(navigator.userActivation.isActive);return "denied"}');
@@ -217,7 +228,7 @@ test('双模式保存位置、授权、临时覆盖与同名写入',async t => {
     const fallback = path.join(b.downloads,'Batch title');
     assert.ok(await until(()=>fs.readdirSync(fallback).filter(n=>n.endsWith('.mp4')).length===2));
     assert.deepEqual(fs.readFileSync(path.join(fallback,'002 - Batch title · Two.mp4')),fixture('video.mp4'));
-    await showsFolder(await p.eval('i18n.folderBrowser')+' / Batch title');
+    await showsFolder(await p.eval('i18n.folderBrowser')+' / Batch title',3);
     assert.equal(await p.eval('SnagFolders.settings().then(c=>c.handle.name)'),'Local target');
     await click(settings,'folder-reset'); await check(settings,'SnagFolders.settings().then(c=>c.mode==="browser" && !c.relative && !c.handle)');
     assert.deepEqual(p.errors,[]); assert.deepEqual(h.errors,[]);

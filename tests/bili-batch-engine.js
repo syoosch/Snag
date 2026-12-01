@@ -98,7 +98,9 @@ test('离屏 B 站批量队列、WBI、真实合并与熔断恢复',async t => {
     await click(p,'bili-start'); await check(p,'$id("bili-workbench").hidden');
     assert.ok((await get('Collection')).rows.every(r=>r.state==='queued'));
     assert.ok(!logs.some(([path])=>path.includes('/wbi/') || path.endsWith('/nav') || path.endsWith('/view')));
-    await check(p,'document.querySelectorAll(".batch-console").length===2 && !document.querySelector(".console-row")');
+    assert.equal(await p.eval('$id("downloads-panel").hidden'),true);
+    await click(p,'downloads-toggle');
+    await check(p,'document.querySelectorAll("#downloads-active [data-kind=bili]").length===2 && !document.querySelector(".download-child")');
     const liveRules = await b.sw.eval('chrome.declarativeNetRequest.getSessionRules()');
     // The media headers for the held body already arrived at the local server.
     const held = site.log.find(r=>r.path==='/hold.mp4');
@@ -120,16 +122,16 @@ test('离屏 B 站批量队列、WBI、真实合并与熔断恢复',async t => {
     await b.open('about:blank');
     const otherId = await b.sw.eval('chrome.tabs.query({active:true,currentWindow:true}).then(t=>t[0].id)');
     p = await panel(b,otherId);
-    await check(p,'document.querySelector(".limit-notice") && document.querySelectorAll(".batch-console").length===2');
+    await click(p,'downloads-toggle');
+    const batchEntry = 'document.querySelector(".download-entry[data-id=' + paused.id + ']")';
+    await check(p,batchEntry+'?.dataset.state==="paused"');
+    await p.eval(batchEntry+'.querySelector("summary").click()');
+    await check(p,batchEntry+'.innerText.includes(i18n("batchLimited","412"))');
     assert.deepEqual(paused.destination,{folder:'',path:'Library/Collection'});
-    await check(p,'[...document.querySelectorAll(".console-folder")].some(el=>el.textContent===i18n("batchDestination",i18n.folderBrowser+" / Library / Collection"))');
-    await checkContrast(p,['.limit-notice']);
-    const act = (name,label) => call(p,(name,label)=>{
-        const c = [...document.querySelectorAll('.batch-console')].find(c=>c.querySelector('strong').textContent===name);
-        const button = [...c.querySelectorAll('button')].find(n=>n.textContent===i18n[label]); button.click();
-    },name,label);
+    await check(p,batchEntry+'.innerText.includes(i18n.folderBrowser+" / Library / Collection")');
+    await checkContrast(p,['#downloads-panel']);
     throttle = false;
-    await act('Collection','batchResume'); await p.close();
+    await p.eval(batchEntry+'.querySelector("[data-action=resume]").click()'); await p.close();
     let finished = await done('Collection');
     assert.deepEqual(finished.rows.map(r=>r.state),['done','done','skipped','skipped','failed','done']);
     assert.equal(finished.rows[1].audioCodec,'FLAC');
@@ -138,15 +140,24 @@ test('离屏 B 站批量队列、WBI、真实合并与熔断恢复',async t => {
     assert.ok(losslessVideo.includes(Buffer.from('fLaC')) || losslessVideo.includes(Buffer.from('A_FLAC')),'saved video contains a FLAC track');
     assert.deepEqual(finished.rows.slice(2,4).map(r=>r.error),['batchPreview','batchDrm']);
     assert.ok(finished.rows[0].fileId!=null && finished.rows[0].size===first.length);
-    p = await panel(b,otherId); await act('Collection','batchDetails');
-    await check(p,'document.querySelectorAll(".console-row").length===6');
-    await p.eval('(()=>{const s=document.querySelector(".batch-console select");s.value="failed";s.dispatchEvent(new Event("change"))})()');
-    await check(p,'document.querySelectorAll(".console-row").length===1');
-    firstFailed = false; await act('Collection','batchRetryFailed');
+    p = await panel(b,otherId);
+    await click(p,'downloads-toggle');
+    const savedBatch = 'document.querySelector("#downloads-history .download-entry[data-id=' + finished.id + ']")';
+    await check(p,'!!'+savedBatch);
+    await p.eval(savedBatch+'.querySelector("summary").click()');
+    await check(p,savedBatch+'.querySelectorAll(".download-child").length===6');
+    const losslessRow = savedBatch+'.querySelectorAll(".download-child")[1]';
+    await check(p,losslessRow+'.innerText.includes("1080P") && '+losslessRow+'.innerText.includes("FLAC")');
+    await check(p,savedBatch+'.querySelector("[data-state=skipped]").innerText.includes(i18n.batchPreview)');
+    assert.ok(await p.eval(savedBatch+'.querySelector(".download-child[data-state=done] [data-action=show-file]")!==null'));
+    assert.equal(await p.eval("document.querySelectorAll('#downloads-history [data-kind=browser]').length"),0);
+    await p.eval('(()=>{const s='+savedBatch+'.querySelector("select");s.value="failed";s.dispatchEvent(new Event("change"))})()');
+    await check(p,savedBatch+'.querySelectorAll(".download-child:not([hidden])").length===1 && '+savedBatch+'.querySelector(".download-child:not([hidden])").dataset.state==="failed"');
+    firstFailed = false; await p.eval(savedBatch+'.querySelector("[data-action=retry-failed]").click()');
     assert.ok(await until(async()=>(await get('Collection'))?.rows[4].state==='done'));
     finished = await done('Collection');
     assert.equal(finished.rows[4].state,'done');
-    t.check('HTTP 412 停在原集并停止后续请求，任意页控制台恢复，试看与 DRM 跳过，过滤及重试失败项',true);
+    t.check('HTTP 412 后可从任意页的下载面板恢复，已存分集显示实际画质和音轨，支持筛选及重试失败项',true);
 
     await submit('AAC',[item(9190,'music')],{mode:'audio'}); await done('AAC');
     assert.ok(boxes(file('AAC','001 - music.m4a')).some(box=>box.name==='moov'));

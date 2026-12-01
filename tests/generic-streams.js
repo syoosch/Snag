@@ -333,7 +333,12 @@ test('通用播放器、跨域 iframe 与签名 HLS',async t => {
         '<Period id="p" duration="PT4S"><AdaptationSet contentType="video" mimeType="video/mp4" codecs="avc1.42c01e">'+
         [['low',320,180,170000],['high',1920,1080,4000000]].map(([id,w,h,rate])=>
             '<Representation id="'+id+'" width="'+w+'" height="'+h+'" bandwidth="'+rate+'"><SegmentList timescale="1" duration="4">'+
-            '<SegmentURL media="/dash/'+id+'.m4s"/></SegmentList></Representation>').join('')+'</AdaptationSet></Period></MPD>';
+            '<SegmentURL media="/dash/'+id+'.m4s"/></SegmentList></Representation>').join('')+'</AdaptationSet>'+
+        [['de','alternate',[256000]],['en','main',[64000,128000]]].map(([lang,role,rates])=>
+            '<AdaptationSet contentType="audio" mimeType="audio/mp4" lang="'+lang+'"><Role value="'+role+'"/>'+
+            rates.map(rate=>'<Representation id="a'+rate+'" bandwidth="'+rate+'"><SegmentList timescale="1" duration="4">'+
+                '<SegmentURL media="/dash/a'+rate+'.m4s"/></SegmentList></Representation>').join('')+'</AdaptationSet>').join('')+
+        '</Period></MPD>';
     const rivalPart = asset('/prefetch/9911_0.m4s',fixture('video.mp4'),'video/mp4');
     const rival = asset('/prefetch/another.m3u8','#EXTM3U\n#EXT-X-TARGETDURATION:4\n#EXTINF:4,\n'+rivalPart+'\n#EXT-X-ENDLIST\n',hls);
     let failedResponse, failInspection = false, inspectionFailures = 0;
@@ -343,6 +348,7 @@ test('通用播放器、跨域 iframe 与签名 HLS',async t => {
             'm.onsourceopen=async()=>{await fetch("/dash/movie.mpd");const sb=m.addSourceBuffer(\'video/mp4; codecs="avc1.42c01e"\');'+
             'sb.onupdateend=()=>{m.endOfStream();v.play()};sb.appendBuffer(await (await fetch("/dash/low.m4s")).arrayBuffer())};v.src=URL.createObjectURL(m)</script>');
         if (url.pathname === '/dash/movie.mpd') { send(req,res,Buffer.from(dashXml),'application/dash+xml'); return true; }
+        if (url.pathname === '/dash/a128000.m4s') { send(req,res,fixture('preview-audio.m4s'),'audio/mp4'); return true; }
         if (url.pathname === '/dash/low.m4s' || url.pathname === '/dash/high.m4s') {
             send(req,res,url.pathname.endsWith('low.m4s') ? fixture('video.mp4') : highFile,'video/mp4'); return true;
         }
@@ -538,15 +544,19 @@ test('通用播放器、跨域 iframe 与签名 HLS',async t => {
     assert.ok(await until(()=>dashPanel.eval('groups.some(g=>g.point?.title==="DASH" && g.tracks.length===2)')));
     await dashPanel.eval(chooseTier('1080p'));
     assert.ok(await dashPanel.eval(first+'.querySelector(".codec-value").textContent==="H.264" && '+
-        first+'.querySelector(".file-size").textContent===i18n("sideEstimatedSize",bytes(2000000))'));
+        first+'.querySelector(".size-label").textContent===i18n.sideCardSize && '+
+        first+'.querySelector(".file-size").textContent===i18n("sideEstimatedSize",bytes(2064000))'));
     await dashPanel.eval(first+'.querySelector(".toggle-details").click()');
-    assert.ok(await dashPanel.eval(first+'.querySelector(".detail-info").textContent.includes(i18n("sideEstimatedSize",bytes(2000000)))'));
+    assert.ok(await dashPanel.eval(first+'.querySelector(".detail-info").textContent.includes(i18n("sideEstimatedSize",bytes(2064000)))'));
     assert.ok(!embedded.log.some(r=>r.path==='/dash/high.m4s'));
     const beforeDash = b.files();
     await dashPanel.eval(first+'.querySelector(".download").click()');
     const dashResult = await b.download(beforeDash,20000);
     assert.ok(dashResult && pictureInfo(dashResult).fps===60 && embedded.log.some(r=>r.path==='/dash/high.m4s'));
-    t.check('静态 DASH 从已读 MPD 列出两档并估算大小，手选后保存了指定 Representation 的 60 帧率视频',true);
+    assert.ok(embedded.log.some(r=>r.path==='/dash/a128000.m4s'));
+    assert.ok(!embedded.log.some(r=>['/dash/a64000.m4s','/dash/a256000.m4s'].includes(r.path)));
+    assert.ok(await until(()=>dashPanel.eval(first+'.querySelector(".file-size").textContent===bytes('+dashResult.length+')')));
+    t.check('静态 DASH 按所选画质与默认音轨合计大小，保存 60 帧有声成品后显示实际大小',true);
     assert.deepEqual(panel.errors,[]);
     assert.deepEqual(dpPanel.errors,[]);
     await checkExtensionlessRetry(b,t);

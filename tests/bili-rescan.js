@@ -69,8 +69,9 @@ test('B 站同一页换片、重扫与独立音轨试听',async t => {
     const fetchTrack = url => page.eval('fetch(' + JSON.stringify(url) + ').then(r=>{if(!r.ok)throw Error(r.status);return r.arrayBuffer().then(b=>b.byteLength)})');
     const encoding = "document.querySelector('#cards .encoding-options:not([hidden]) .encoding')";
     await wait(encoding+"?.options.length===2",'unplayed encodings on first open');
-    t.check('首次打开就显示同一画质的两个编码版本和估算大小',await panel.eval(`[...${encoding}.options].every(o=>o.textContent.includes(
-        i18n('sideEstimatedSize',bytes(o.value.endsWith('100032')?950000:2600000))))`));
+    const soundSize = 192000 * oldVideo.duration / 8;
+    t.check('首次打开就显示同一画质的两个编码版本，各自计入将下载的 AAC 音轨',await panel.eval(`[...${encoding}.options].every(o=>o.textContent.includes(
+        i18n('sideEstimatedSize',bytes((o.value.endsWith('100032')?950000:2600000)+${soundSize}))))`));
     await panel.eval("const quality="+encoding+";quality.value=[...quality.options].find(o=>o.value.endsWith('100032')).value;quality.dispatchEvent(new Event('change'))");
     const pair = await panel.eval(`(async () => {
         const original = mediaCommand;
@@ -83,11 +84,12 @@ test('B 站同一页换片、重扫与独立音轨试听',async t => {
         try {
             document.querySelector('#cards .download').click();
             const request = await payload;
-            return request.files.map(f => ({kind:f.kind,referer:f.headers.referer,title:request.title}));
+            return request.files.map(f => ({kind:f.kind,url:f.url,referer:f.headers.referer,title:request.title}));
         } finally { mediaCommand = original; }
     })()`);
     t.check('未播放的画质可直接把正确的音画和来源交给本机任务',pair.length===2 &&
-        pair[0].kind==='video' && pair[1].kind==='audio' && pair.every(f=>f.title===oldVideo.title && f.referer==='https://www.bilibili.com/'));
+        pair[0].kind==='video' && pair[1].kind==='audio' && pair[1].url.endsWith('-30280.m4s') &&
+        pair.every(f=>f.title===oldVideo.title && f.referer==='https://www.bilibili.com/'));
     const more = dash(taggedCid);
     more.video.push({...track(taggedCid,30064,'avc1.640028',800000),height:720,size:123456});
     await page.eval('window.__playinfo__=' + JSON.stringify({data:{dash:more}}) + ';fetch("https://api.bilibili.com/x/player/wbi/playurl").then(r=>r.json())');
@@ -96,17 +98,19 @@ test('B 站同一页换片、重扫与独立音轨试听',async t => {
     await wait(tier+" && [..."+tier+".options].some(o=>o.value==='720p') && "+encoding+"?.value.endsWith('100032')",'new quality joins without losing selected encoding');
     await choose(tier,'720p');
     const meta = "document.querySelector('#cards .file-size').textContent";
-    await wait(meta+".includes(bytes(123456))",'actual size of new rendition');
-    t.check('播放器后来收到的新画质也能自动加入，有明确字节数时显示准确大小',!await panel.eval(meta+".includes(i18n('sideEstimatedSize',bytes(123456)))"));
+    const estimated = total => "i18n('sideEstimatedSize',bytes("+total+"))";
+    await wait(meta+'==='+estimated(123456+soundSize),'listed picture bytes plus estimated audio size');
+    t.check('播放器后来收到的新画质也能自动加入，已知画面字节数时叠加音轨估算',true);
     await choose(tier,'1080p');
     const av1 = await panel.eval("[..."+encoding+".options].find(o=>o.value.endsWith('100032')).value");
     await choose(encoding,av1);
     await fetchTrack(file(taggedCid,100032));
-    await wait("document.querySelector('#cards .meta').textContent.includes(bytes(" + video.length + "))",'actual size replaced estimate');
-    t.check('捕获到文件后以实测大小替换估算，并保留选中的版本',await panel.eval(encoding+".value.endsWith('100032') && !"+encoding+".selectedOptions[0].textContent.includes(i18n('sideEstimatedSize',bytes(950000)))"));
+    await wait(meta+'==='+estimated(video.length+soundSize),'captured picture bytes replace the estimated picture contribution');
+    t.check('捕获到画面轨后重新估算总大小，并保留选中的编码',await panel.eval(encoding+".value.endsWith('100032') && "+encoding+".selectedOptions[0].textContent.includes("+estimated(video.length+soundSize)+")"));
     await fetchTrack(file(taggedCid,30102) + '?s=one');
     await fetchTrack(file(taggedCid,30102,'b') + '?s=two');
     await fetchTrack(file(taggedCid,30280,'b'));
+    await wait(meta+'==='+estimated(video.length+aac.length),'known picture and audio sizes still approximate the final container');
     await wait("['video','audio'].every(kind=>groups.some(g=>g.kind===kind && g.biliId==='43784735064' && g.point?.biliMain))",'tagged tracks match the player');
     await wait("groups.some(g=>g.kind==='video' && g.tracks.some(track=>track.rendition==='30102'))",'newly captured rendition added');
     t.check('两条 30102 镜像合为一个可定位的视频，30280 出现在音频分类',await panel.eval(`(() => {

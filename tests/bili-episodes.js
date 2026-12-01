@@ -74,7 +74,10 @@ test('番剧分集页、整季页与切集',async t => {
     const height = await page.eval('document.querySelector("video").videoHeight');
     assert.ok(height>0);
     await wait('document.querySelector("#cards .playback-quality").textContent===i18n("sidePlayingResolution","'+height+'p")','rendered player resolution when the file has no quality label');
-    assert.ok(await panel.eval('document.querySelector("#cards .meta").textContent.includes(bytes('+v.length+'))'));
+    const size = 'document.querySelector("#cards .file-size").textContent';
+    const sizeLabel = 'document.querySelector("#cards .size-label").textContent';
+    await wait(sizeLabel+'===i18n.sideCardSize && '+size+'===i18n("sideEstimatedSize",bytes('+(v.length+a.length)+'))',
+        'episode size includes the captured picture and audio tracks');
     await panel.eval('document.querySelector("#cards .locate").click()');
     assert.ok(await until(()=>page.eval('!!document.querySelector("[data-snag-outline]")')));
     assert.equal(await panel.eval('currentVideo.poster'),cover(frieren));
@@ -129,6 +132,7 @@ test('番剧分集页、整季页与切集',async t => {
     saved = await browser.download(before,20000);
     assert.ok(saved && saved.toString('ascii',4,8)==='ftyp' && saved.includes(Buffer.from('soun')) && saved.includes(Buffer.from('vide')),'saved MP4 with video and audio');
     assert.deepEqual([...fetched].sort(),[media(elaina,30064),media(elaina,30280)].sort());
+    await wait(sizeLabel+'===i18n.sideCardSize && '+size+'===bytes('+saved.length+')','actual size of the saved episode MP4');
     await choose('.quality-tier','qn:16');
     await wait('!document.querySelector("#cards .quality-tier").disabled && !document.querySelector("#cards .tier-note").hidden','reported native rejection');
     assert.equal(await panel.eval('document.querySelector("#cards .quality-tier").value'),'qn:64');

@@ -4,7 +4,7 @@
  * firefox 在 manifest 文件中已经加载以下脚本，如果已经加载 G 变量存在，不再加载。
  */
 if (typeof G === 'undefined') {
-    importScripts("/js/polyfill.js", "/js/function.js", "/js/templates.js", "/js/init.js", "/js/media-bridge.js", "/js/local-stream.js", "/js/media-formats.js");
+    importScripts("/js/polyfill.js", "/js/function.js", "/js/templates.js", "/js/init.js", "/js/media-bridge.js", "/js/local-stream.js", "/js/media-formats.js", "/js/image-batch-retries.js", "/js/download-history.js");
 }
 SnagStream.sweep().catch(console.warn);
 

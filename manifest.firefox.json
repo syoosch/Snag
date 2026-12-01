@@ -8,6 +8,8 @@
       "js/media-bridge.js",
       "js/local-stream.js",
       "js/media-formats.js",
+      "js/image-batch-retries.js",
+      "js/download-history.js",
       "js/background.js"
     ]
   },
@@ -124,5 +126,5 @@
     "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'"
   },
   "default_locale": "en",
-  "version": "1.1.7"
+  "version": "1.1.14"
 }

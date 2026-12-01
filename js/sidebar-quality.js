@@ -89,21 +89,20 @@ function displayTiers(row,variants,track,duration) {
     const grouped = group.kind === "video" && (group.info?.episodeId || group.info?.canSwitch || variants.some(item => item.qualityId) ||
         named && (tiers.size > 1 || variants.length > 1));
     const request = tierRequests.get(group.key);
-    let tracks = variants;
+    const selected = request?.pending ? request.key : tierKey(group,track);
+    const selectedTier = tiers.get(selected);
+    const tracks = grouped ? selectedTier?.tracks || [] : variants;
     selector.hidden = !grouped || tiers.size < 2;
     selector.parentElement.hidden = selector.hidden;
     if (grouped) {
-        const selected = request?.pending ? request.key : tierKey(group,track);
-        tracks = tiers.get(selected)?.tracks || [];
         selector.disabled = !!request?.pending;
         selector.setAttribute("aria-label",i18n.sideTier);
         if (!selector.hidden) {
-            row.node.querySelector(".tier-current").textContent = tiers.get(selected)?.name || track.label;
+            row.node.querySelector(".tier-current").textContent = selectedTier?.name || track.label;
             selectOptions(selector,[...tiers].map(([key,tier]) => {
                 if (!tier.tracks.length) return [key,i18n(group.info?.canSwitch ? "sideTierOnPage" : "sideTierNoFile",tier.name),!group.info?.canSwitch];
                 const item = trackForTier(tier.tracks,track,group.info?.playingKey);
-                const split = item.separate || group.biliId && !item.episodeCid;
-                const meta = cardMetadata(group,item,duration,split);
+                const meta = cardMetadata(group,item,duration);
                 return [key,[tier.name,meta.format,meta.size].filter(v => v && v !== "—").join(" · ")];
             }),selected);
         }
@@ -117,15 +116,19 @@ function displayTiers(row,variants,track,duration) {
         encoding.setAttribute("aria-label",i18n.sideEncodings);
         selectOptions(encoding,tracks.map(item => {
             const name = item.codec || item.label || (item.segments ? i18n.sideAutomatic : i18n.sideVersion);
-            const size = trackSizeLabel(item,duration);
+            const {size} = cardMetadata(group,item,duration);
+            const sizeLabel = size === "—" ? "" : size;
             const audioName = item.kind === "audio" && item.label !== name && item.label;
             const stats = [audioName,...encodingStats(item,duration)].filter(Boolean).join(" · ");
-            return [item.key,[name,size,stats].filter(Boolean).join(" · "),false,{name,size,stats}];
+            return [item.key,[name,sizeLabel,stats].filter(Boolean).join(" · "),false,{name,size:sizeLabel,stats}];
         }),track.key);
     }
     note.textContent = request?.text || "";
     note.hidden = !note.textContent;
-    return versions.hidden && !request?.pending ? tracks : [];
+    return {
+        siteTier:selectedTier?.id ? selectedTier.name : "",
+        versions:versions.hidden && !request?.pending ? tracks : []
+    };
 }
 
 async function selectTier(row,key) {

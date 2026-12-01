@@ -13,9 +13,11 @@ const playbackUrl = part => 'https://api.bilibili.com/x/player/wbi/playurl?cid='
 function list(part, high) {
     const track = (id,file,height,codecs,frameRate,bandwidth) => ({id,baseUrl:url(part,file),height,codecs,frameRate,bandwidth});
     const video = [track(32,30032,480,'avc1',30,380000),track(16,30016,360,'avc1',30,242000)];
-    if (high) video.unshift(track(116,30116,1080,'avc1',60,6800000),track(116,100116,1080,'hev1',60,3200000),
+    if (high) video.unshift(track(116,30116,1080,'avc1',60,6800000),track(116,100116,886,'av01',60,3200000),
         track(80,30080,1080,'avc1',30,1400000));
-    return {code:0,data:{dash:{duration:12,video,audio:[{baseUrl:url(part,30280),codecs:'mp4a.40.2'}]},
+    const sound = {baseUrl:url(part,30280),codecs:'mp4a.40.2'};
+    if (high) sound.bandwidth = 192000;
+    return {code:0,data:{dash:{duration:12,video,audio:[sound]},
         accept_quality:high ? [116,80,32,16] : [32,16],
         accept_description:high ? ['1080P 60帧','1080P 高清','480P 标清','360P 流畅'] : ['480P 标清','360P 流畅']}};
 }
@@ -53,6 +55,8 @@ test('B 站连续播放时的实际画质、编码和保存文件',async t => {
     const tier = 'document.querySelector("#cards .quality-tier")';
     const codec = 'document.querySelector("#cards .encoding")';
     const current = 'choice(groups.find(g=>g.kind==="video" && g.biliId===currentVideo.cid))';
+    const size = 'document.querySelector("#cards .file-size").textContent';
+    const sizeLabel = 'document.querySelector("#cards .size-label").textContent';
     const wait = async (expr,note) => assert.ok(await until(()=>panel.eval(expr)),note);
     await wait('currentVideo?.cid==="72801" && '+tier+'?.options.length>=4','initial rich list');
     await call(page,(address,title)=>{
@@ -62,6 +66,7 @@ test('B 站连续播放时的实际画质、编码和保存文件',async t => {
     },pageUrl(next),next.title);
     await wait('currentVideo?.cid==="72802" && '+tier+'?.value==="qn:32"','only the anonymous low tiers have arrived');
     assert.ok(await panel.eval('!Array.from('+tier+'.options).some(o=>o.value==="qn:116")'));
+    await wait(sizeLabel+'===i18n.sidePictureSize && '+size+'===i18n("sideEstimatedSize",bytes(380000*12/8))','unknown audio size leaves the picture-only estimate');
     const single = 'https://cdn.bilivideo.com/video/'+next.cid+'/small.mp4';
     await call(page,(part,picture,audio,other,single)=>{
         window.q=116;
@@ -92,6 +97,21 @@ test('B 站连续播放时的实际画质、编码和保存文件',async t => {
             stats:option.querySelector('.encoding-stats')?.textContent,trigger:select.getBoundingClientRect().width};
     }.toString()+')()');
     if (geometry) assert.ok(geometry.name==='H.264' && geometry.size && geometry.stats.includes('60 fps') && geometry.stats.includes('6.8 Mbps') && geometry.trigger<90);
+    const chooseCodec = file => call(panel,key=>{
+        const select=document.querySelector('#cards .encoding');
+        select.value=key; select.dispatchEvent(new Event('change'));
+    },'bili:'+next.cid+'-1-'+file);
+    await chooseCodec(100116);
+    assert.equal(await panel.eval(current+'.record.url'),url(next,100116));
+    assert.ok(await panel.eval(sizeLabel+'===i18n.sideCardSize && '+size+'===i18n("sideEstimatedSize",bytes((3200000+192000)*12/8))'));
+    assert.equal(await panel.eval(current+'.label'),'886p');
+    assert.equal(await panel.eval('document.querySelector("#cards .tier-current").textContent'),'1080P 60帧');
+    assert.equal(await panel.eval('document.querySelector("#cards .download").textContent'),await panel.eval('i18n("sideDownloadAt","1080P 60帧")'));
+    await panel.eval('document.querySelector("#cards .toggle-details").click()');
+    assert.ok(await panel.eval('document.querySelector("#cards .detail-info").textContent.includes("886p")'));
+    await panel.eval('document.querySelector("#cards .toggle-details").click()');
+    await chooseCodec(30116);
+    t.check('宽屏 AV1 视频轨高 886 像素时，画质选择和下载按钮都显示所选的 1080P 60帧档位',true);
     await call(page,address=>fetch(address).then(r=>r.json()).then(r=>r.code),playbackUrl(previous));
     assert.ok(await panel.eval(current+'.record.url==='+JSON.stringify(url(next,30116))));
     assert.deepEqual(await page.eval('switches'),[]);
@@ -114,10 +134,30 @@ test('B 站连续播放时的实际画质、编码和保存文件',async t => {
     }),'data:video/mp4;base64,'+saved.toString('base64')),1080);
     assert.deepEqual([...fetched].sort(),[url(next,30116),url(next,30280)].sort());
     t.check('原网页标题仍是上一首时，侧栏显示新标题和两个编码，保存的 MP4 实测 1080p60 并含声音',true);
-    await call(panel,()=>{const select=document.querySelector('#cards .quality-tier');select.value='qn:64';select.dispatchEvent(new Event('change'))});
+    const chooseTier = id => call(panel,id=>{
+        const select=document.querySelector('#cards .quality-tier');
+        select.value='qn:'+id; select.dispatchEvent(new Event('change'));
+    },id);
+    await wait('document.querySelector("#cards .download-state")?.dataset.state==="done"','1080p60 finished on its resource card');
+    assert.ok(await panel.eval(sizeLabel+'===i18n.sideCardSize && '+size+'===bytes('+saved.length+')'),'finished size equals bytes in the saved MP4');
+    const cardsTop = () => panel.eval('document.querySelector("#cards").getBoundingClientRect().top + scrollY');
+    const beforeSwitch = await cardsTop();
+    await chooseTier(80);
+    await wait(current+'.record.url==='+JSON.stringify(url(next,30080))+' && '+tier+'.value==="qn:80"','switch to the available 1080p tier');
+    assert.ok(await panel.eval(sizeLabel+'===i18n.sideCardSize && '+size+'===i18n("sideEstimatedSize",bytes((1400000+192000)*12/8))'));
+    t.check('音轨大小未知时显示画面大小，已知时随画质和编码估算音画总量，保存后显示实际文件大小',true);
+    assert.equal(await cardsTop(),beforeSwitch,'switching download quality must not push the resource list down');
+    assert.ok(await panel.eval('document.querySelector("#downloads-panel").hidden'));
+    const savedName = browser.files().find(name=>!before.includes(name) && name.endsWith('.mp4'));
+    assert.ok(savedName);
+    await panel.eval('document.querySelector("#downloads-toggle").click()');
+    await wait('!document.querySelector("#downloads-panel").hidden && [...document.querySelectorAll("#downloads-history [data-state=done] summary strong")].some(n=>n.textContent==='+JSON.stringify(savedName)+')','completed 1080p60 file remains in the toolbar history');
+    await panel.eval('document.querySelector("#downloads-close").click()');
+    t.check('下载 1080p60 后切到 1080p 高清，资源列表保持原位，右上角下载历史仍可找到该文件',true);
+    await chooseTier(64);
     await wait(current+'.record.url==='+JSON.stringify(url(next,30064))+' && '+tier+'.value==="qn:64"','explicit choice resolves the actual 720p file');
     assert.deepEqual(await page.eval('switches'),[64]);
-    await call(panel,()=>{const select=document.querySelector('#cards .quality-tier');select.value='qn:6';select.dispatchEvent(new Event('change'))});
+    await chooseTier(6);
     await wait(current+'.record.url==='+JSON.stringify(single)+' && '+tier+'.value==="qn:6"','a progressive tier shares the same current video card');
     t.check('只有菜单名称的画质，在点选时才切换网页并核对实际文件',true);
     await call(page,address=>fetch(address).then(r=>r.json()).then(r=>r.code),playbackUrl(third));

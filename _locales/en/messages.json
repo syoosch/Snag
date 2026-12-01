@@ -1,4 +1,21 @@
 {
+  "downloadPanelTitle": {"message":"Downloads"},
+  "downloadPanelActive": {"message":"In progress"},
+  "downloadPanelHistory": {"message":"History"},
+  "downloadPanelEmpty": {"message":"No downloads yet"},
+  "downloadPanelClear": {"message":"Clear history"},
+  "downloadPanelConfirmClear": {"message":"Clear Snag’s download history? Saved files will stay on your device."},
+  "downloadPanelUnavailable": {"message":"Couldn’t read the download list."},
+  "downloadPanelSaved": {"message":"Download complete"},
+  "downloadPanelCancelled": {"message":"Cancelled"},
+  "downloadPanelHandedOff": {"message":"Sent to external downloader"},
+  "downloadPanelSource": {"message":"Open source page"},
+  "downloadPanelImageCount": {"message":"$done$/$total$ images saved","placeholders":{"done":{"content":"$1"},"total":{"content":"$2"}}},
+  "downloadPanelEpisodeCount": {"message":"$done$/$total$ episodes saved","placeholders":{"done":{"content":"$1"},"total":{"content":"$2"}}},
+  "downloadPanelFailedCount": {"message":"$count$ failed","placeholders":{"count":{"content":"$1"}}},
+  "downloadPanelRemovedCount": {"message":"$count$ cancelled","placeholders":{"count":{"content":"$1"}}},
+  "downloadPanelLimit": {"message":"The site has limited requests"},
+  "downloadPanelActiveCount": {"message":"Downloads · $count$ in progress","placeholders":{"count":{"content":"$1"}}},
   "imageUsedCapture": {
     "message": "Showing captured version"
   },
@@ -31,9 +48,6 @@
   },
   "imageSmall": {
     "message": "Icons and small images"
-  },
-  "imageOnlySmall": {
-    "message": "Only icons and small images were found. Expand the section below to view or save them."
   },
   "imageNoMatch": {
     "message": "No images match these filters."
@@ -252,18 +266,12 @@
   "sideGone": {
     "message": "That element is no longer on the page."
   },
-  "sideUnavailable": {
-    "message": "Open a regular web page to pick resources."
-  },
   "sideAdvertisement": {"message":"Advertisement"},
   "sidePlayingNow": {"message":"Playing now"},
   "sidePlayerNoFile": {"message":"No download link yet"},
   "sideProtectedPlayer": {"message":"Protected playback"},
   "sideWaiting": {
     "message": "This item is selected. Play the video or load the image. A matching file will appear here if found."
-  },
-  "sideEmpty": {
-    "message": "Play the media for a few seconds, then choose Rescan or Reload page."
   },
   "sidePaused": {
     "message": "Capture is paused."

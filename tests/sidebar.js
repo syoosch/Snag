@@ -78,18 +78,27 @@ test('新版侧栏：识别、预览、点选、定位与下载', async t => {
     });
     const filterLayout = () => panel.eval(`(() => {
         const root = document.documentElement;
-        const card = ${row('First movie')}.querySelector('.card-body');
+        const resource = ${row('First movie')};
+        const card = resource.querySelector('.card-body');
         const thumb = card.querySelector('.thumb').getBoundingClientRect();
         const multi = document.querySelector('#multi');
+        const insets = element => {
+            const bounds = element.getBoundingClientRect();
+            return [bounds.left,innerWidth - bounds.right];
+        };
         return {
             scrolls:root.scrollHeight > root.clientHeight,
             fits:root.scrollWidth <= root.clientWidth,
+            header:insets(document.querySelector('header')),
+            heading:insets(document.querySelector('.heading')),
+            filters:insets(document.querySelector('.filter-row')),
+            resource:insets(resource),
             widescreen:Math.abs(thumb.width * 9 / 16 - thumb.height) < 1,
             columns:getComputedStyle(card).gridTemplateColumns.split(' '),
             multi:[multi.offsetLeft,multi.offsetTop]
         };
     })()`);
-    for (const width of [380,379,320,390,460,380]) {
+    for (const width of [380,379,320,290,390,460,740,380]) {
         await resizePanel(width,2400);
         // Size the viewport to fit Video so only All needs vertical scrolling.
         const videoHeight = await panel.eval('document.body.offsetHeight + 24');
@@ -100,13 +109,18 @@ test('新版侧栏：识别、预览、点选、定位与下载', async t => {
         await filter('video');
         const back = await filterLayout();
         assert.ok(!video.scrolls && all.scrolls && video.fits && all.fits,'expected only vertical scrolling in All at ' + width);
+        assert.deepEqual(video.header,[0,0],'short list header should fill the viewport at ' + width);
+        for (const part of ['heading','filters','resource']) {
+            assert.equal(video[part][0],video[part][1],part + ' should have equal side margins at ' + width);
+            assert.deepEqual(all[part],video[part],part + ' moved when the scrollbar appeared at ' + width);
+        }
         assert.ok(video.widescreen && all.widescreen,'preview aspect ratio changed at ' + width);
         assert.equal(video.columns.length,width >= 380 ? 2 : 1,'card layout at ' + width);
         assert.deepEqual(all.columns,video.columns,'switching filters moved the preview at ' + width);
         assert.deepEqual(all.multi,video.multi,'switching filters moved the multi-select button at ' + width);
         assert.deepEqual(back,video,'returning to Video changed the layout at ' + width);
     }
-    t.check('拉宽再收窄时，同一宽度下切换长短列表，预览和多选按钮的位置一致',true);
+    t.check('短列表的顶栏铺满宽度，网页选择、分类和卡片左右等距，切换长短列表时预览和多选按钮保持原位',true);
     for (const width of [320,460]) {
         await resizePanel(width,780);
         for (const kind of ['all','video','audio','other']) {
@@ -329,6 +343,9 @@ test('新版侧栏：识别、预览、点选、定位与下载', async t => {
     await filter('image');
     await wait(`!!${row('Next page photo')} && !${row('Earlier image')}`, 'full reload clears old document discoveries');
     t.check('手动选择刷新网页时只重载侧栏指向的网页',await other.eval('performance.timeOrigin')===otherStart);
+    const newTab = await browser.sw.eval('chrome.tabs.create({}).then(tab=>tab.id)');
+    assert.ok(await until(()=>native.eval('tabId==='+newTab+' && !loading && !availableTab && !$id("empty").getClientRects().length && !$id("status").textContent')));
+    t.check('切到新标签页后侧栏不显示空状态提示，也不预留提示栏高度',true);
     assert.deepEqual(panel.errors,[]);
     assert.deepEqual(native.errors,[]);
 });

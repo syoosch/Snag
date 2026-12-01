@@ -1,0 +1,50 @@
+.sidebar {scroll-padding-block-start:48px}
+.sidebar body > header {position:sticky;top:0;z-index:4}
+.heading {position:relative;grid-template-columns:minmax(0,1fr) auto auto;column-gap:4px}
+#downloads-toggle {width:32px;height:32px;color:var(--text);border-radius:var(--radius-control)}
+#downloads-toggle[aria-expanded=true] {background:var(--hover)}
+.download-indicator {width:24px;height:24px;overflow:visible;fill:none;stroke:currentColor;stroke-linejoin:round;stroke-linecap:round;stroke-width:1.65}
+.indicator-track,.indicator-progress,.indicator-check {display:none}
+#downloads-toggle[data-state=active] :is(.indicator-track,.indicator-progress) {display:block}
+#downloads-toggle[data-state=active] .indicator-arrow {transform-origin:50% 50%;transform:scale(.72);stroke-width:2}
+.indicator-track {stroke:var(--control-line)}
+.indicator-progress {stroke:#086ab0;transform:rotate(-90deg);transform-origin:50% 50%}
+#downloads-toggle[data-indeterminate=true] .indicator-progress {animation:download-ring-turn 1.6s linear infinite}
+#downloads-toggle[data-state=done] .indicator-check {display:block}
+.indicator-check circle {fill:#15763c;stroke:var(--card);stroke-width:1.5}
+.indicator-check path {stroke:white;stroke-width:1.5}
+@keyframes download-ring-turn {to {transform:rotate(270deg)}}
+@media (prefers-reduced-motion:reduce) {#downloads-toggle[data-indeterminate=true] .indicator-progress {animation:none}}
+@media (prefers-color-scheme:dark) {.indicator-progress {stroke:#79bdff}}
+#downloads-panel {position:absolute;z-index:12;inset-inline-end:0;top:calc(100% + 5px);width:min(370px,100%);max-height:calc(100vh - 55px);max-height:calc(100dvh - 55px);display:flex;flex-direction:column;background:var(--card);border:1px solid var(--line);border-radius:var(--radius-panel);box-shadow:var(--shadow)}
+.downloads-heading {display:flex;align-items:center;justify-content:space-between;gap:6px}
+#downloads-panel > .downloads-heading {padding:8px 10px 6px 13px}
+#downloads-title {margin:0;font-size:var(--type-title);line-height:1.35}
+#downloads-scroll {min-height:0;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;padding:0 12px 9px}
+#downloads-panel h3 {font-size:var(--type-body)}
+#downloads-active > h3,#downloads-history > .downloads-heading {padding:6px 0 3px}
+#downloads-history h4 {margin:7px 0 2px;color:var(--muted);font-size:var(--type-caption);font-weight:550}
+#downloads-message:empty {display:none}
+#downloads-message,#downloads-empty {padding:8px 2px;font-size:var(--type-control);color:var(--muted)}
+#downloads-message {margin-inline:11px}
+.download-entry {border-bottom:1px solid var(--line)}
+.download-entry:last-child {border-bottom:0}
+.download-entry > summary {display:grid;width:100%;grid-template-columns:minmax(0,1fr) 16px;align-items:center;gap:3px 7px;padding:9px 3px;list-style:none;color:var(--text)}
+.download-entry > summary::-webkit-details-marker {display:none}
+.download-entry > summary > strong,.download-child > strong {font-weight:600;overflow-wrap:anywhere}
+.download-entry > summary::after {content:"";grid-area:1/2;width:7px;height:7px;justify-self:center;transform:rotate(45deg);border-block-end:1.5px solid var(--muted);border-inline-end:1.5px solid var(--muted)}
+.download-entry[open] > summary::after {transform:rotate(225deg)}
+.download-entry small {display:block;color:var(--muted);font-size:var(--type-caption);line-height:1.5;overflow-wrap:anywhere}
+.download-entry progress {grid-column:1/-1;width:100%;height:4px;appearance:none;display:block;border:0;border-radius:4px;overflow:hidden;background:var(--hover)}
+.download-entry progress::-webkit-progress-bar {background:var(--hover)}
+.download-entry progress::-webkit-progress-value {background:var(--accent)}
+.download-entry progress::-moz-progress-bar {background:var(--accent)}
+.download-detail {padding:0 3px 9px;display:grid;gap:4px}
+.download-detail select {justify-self:start;max-width:100%}
+.download-actions {display:flex;flex-wrap:wrap;gap:2px}
+.download-actions:empty,.download-children:empty {display:none}
+.download-actions .text-btn {text-align:start;padding:2px 5px}
+.download-children {border-inline-start:2px solid var(--line);padding-inline-start:8px}
+.download-child {padding:5px 0;font-size:var(--type-control)}
+.download-child + .download-child {border-top:1px solid var(--line)}
+@media (forced-colors:active) {.indicator-progress {stroke:Highlight}.indicator-check circle {fill:Highlight}.indicator-check path {stroke:HighlightText}}

@@ -192,4 +192,22 @@ test('仅按需读取原图、来源预览与按页批量存图',async t=>{
     await p.close();
     assert.ok(await until(async()=>stallClosed && !await rule(),8000),'closing sidebar cancels the request and removes its exact-URL rule');
     t.check('候选地址遵守用户黑名单，伪装成图片的登录页自动回退，关闭侧栏会取消挂起的请求并移除规则',true);
+    const revoked = await call(h,async url => {
+        const handle = await (await navigator.storage.getDirectory()).getDirectoryHandle('Revoked',{create:true});
+        const batch = crypto.randomUUID();
+        const request = {imageBatch:batch,batchTitle:'Revoked folder',destination:{handle},sourceUrl:url,
+            items:[{key:'photo',title:'Photo',file:{url,kind:'image',ext:'png'}}]};
+        const permission = SnagFolders.permission;
+        SnagFolders.permission = async () => false;
+        try { await Promise.all([startImageBatch(request),startImageBatch(request)]); }
+        finally { SnagFolders.permission = permission; }
+        const children = [...jobs.values()].filter(j=>j.imageBatch === batch);
+        const [job] = children;
+        const result = [children.length,job.error,job.retryStored];
+        await command({op:'imageBatchRetry',id:batch,keys:[job.id],browserFallback:true});
+        await command({op:'cancel',id:job.id});
+        return [...result,(await ImageBatchRetries.rows(batch)).length];
+    },site.origin+'/stall.png');
+    assert.deepEqual(revoked,[1,'mediaFolderAccess',true,0]);
+    t.check('确认消息重复送达只创建一份；目录授权已撤回时可重试，取消重试后删除保存的请求',true);
 });

@@ -1,4 +1,21 @@
 {
+  "downloadPanelTitle": {"message":"下载"},
+  "downloadPanelActive": {"message":"进行中"},
+  "downloadPanelHistory": {"message":"历史记录"},
+  "downloadPanelEmpty": {"message":"暂无下载记录"},
+  "downloadPanelClear": {"message":"清空历史"},
+  "downloadPanelConfirmClear": {"message":"清空 Snag 的下载历史？已保存的文件会保留。"},
+  "downloadPanelUnavailable": {"message":"暂时无法读取下载列表。"},
+  "downloadPanelSaved": {"message":"下载已完成"},
+  "downloadPanelCancelled": {"message":"已取消"},
+  "downloadPanelHandedOff": {"message":"已交给外部下载工具"},
+  "downloadPanelSource": {"message":"打开来源网页"},
+  "downloadPanelImageCount": {"message":"已保存 $done$/$total$ 张","placeholders":{"done":{"content":"$1"},"total":{"content":"$2"}}},
+  "downloadPanelEpisodeCount": {"message":"已保存 $done$/$total$ 集","placeholders":{"done":{"content":"$1"},"total":{"content":"$2"}}},
+  "downloadPanelFailedCount": {"message":"$count$ 项失败","placeholders":{"count":{"content":"$1"}}},
+  "downloadPanelRemovedCount": {"message":"$count$ 项已取消","placeholders":{"count":{"content":"$1"}}},
+  "downloadPanelLimit": {"message":"网站已限制请求"},
+  "downloadPanelActiveCount": {"message":"下载 · $count$ 项进行中","placeholders":{"count":{"content":"$1"}}},
   "imageUsedCapture": {
     "message": "已使用抓取版本"
   },
@@ -31,9 +48,6 @@
   },
   "imageSmall": {
     "message": "图标与小图"
-  },
-  "imageOnlySmall": {
-    "message": "这页只抓到了图标和小图。展开下方列表即可查看或保存。"
   },
   "imageNoMatch": {
     "message": "没有符合当前筛选条件的图片。"
@@ -274,9 +288,6 @@
   "sideGone": {
     "message": "网页上的这个内容已移除或隐藏。"
   },
-  "sideUnavailable": {
-    "message": "打开一个普通网页，即可在这里选择资源。"
-  },
   "sideAdvertisement": {
     "message": "广告"
   },
@@ -291,9 +302,6 @@
   },
   "sideWaiting": {
     "message": "已选中。请播放这段媒体或等图片加载，找到对应文件后会自动出现。"
-  },
-  "sideEmpty": {
-    "message": "还没发现这类资源。播放几秒后点「重新扫描」，或点「刷新网页」重新加载。"
   },
   "sidePaused": {
     "message": "抓取已暂停。"

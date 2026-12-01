@@ -69,6 +69,29 @@ function sampleBoundaries() {
         match(two,[]),match(two,[['a',300]],false),match('#EXTINF:0,\na',[['a',500]])];
 }
 
+function hlsPairedSizes() {
+    const root = 'https://example.test/', cache = new Map();
+    const ranged = (name,size) => {
+        const url = root+name+'.m3u8';
+        const list = MediaSources.playlistReferences('#EXTM3U\n#EXTINF:4,\n#EXT-X-BYTERANGE:'+size+'@0\npart\n#EXT-X-ENDLIST',url,'hls');
+        cache.set(url,{list});
+    };
+    const master = MediaSources.playlistReferences('#EXTM3U\n'+
+        '#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="lang",NAME="Alt",URI="alt.m3u8"\n'+
+        '#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="lang",NAME="Main",DEFAULT=YES,URI="main.m3u8"\n'+
+        '#EXT-X-STREAM-INF:BANDWIDTH=16000,AUDIO="lang"\npic.m3u8',root+'master.m3u8','hls');
+    const size = () => {
+        const track = streamListDetails(master,cache).variants[0];
+        return downloadSize({kind:'video',tracks:[]},{...track,record:{ext:'m3u8'}},4);
+    };
+    ranged('pic',6000);
+    ranged('alt',9999);
+    const aggregate = size().text === i18n('sideEstimatedSize',bytes(8000)) && !size().pictureOnly;
+    ranged('main',3000);
+    const summed = size().text === i18n('sideEstimatedSize',bytes(9000)) && !size().pictureOnly;
+    return aggregate && summed;
+}
+
 async function checkTransferCache(browser,t) {
     const site = await serve((req,res,u)=>{
         if (u.pathname === '/page') { res.writeHead(200,{'Content-Type':'text/html'}); res.end('<title>Observed bytes</title>'); }
@@ -242,6 +265,7 @@ async function checkLeafStreams(browser,t) {
                     ['Tab title','clip.mp4','photo.jpg','clip.mp4']);
                 assert.deepEqual(await panel.eval('('+sampleBoundaries.toString()+')()'),[
                     [127,['a']],[null,['a']],[1200,['a']],[150,[]],[null,[]],[null,[]],[null,['a']]]);
+                assert.ok(await panel.eval('('+hlsPairedSizes.toString()+')()'));
                 await page.eval('fetch("/914/ts/master.m3u8").then(r=>r.text())');
                 const master = 'groups.find(g=>g.point?.loaded && g.tracks.some(t=>t.record.url.endsWith("/master.m3u8")))';
                 const node = 'rows.get(('+master+').key).node';

@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="zh-CN" class="sidebar">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -9,6 +9,7 @@
   <link rel="stylesheet" href="css/sidebar.css">
   <link rel="stylesheet" href="css/sidebar-images.css">
   <link rel="stylesheet" href="css/bili-workbench.css">
+  <link rel="stylesheet" href="css/download-panel.css">
   <script defer src="js/polyfill.js"></script>
   <script defer src="js/function.js"></script>
   <script defer src="js/init.js"></script>
@@ -35,12 +36,35 @@
   <script defer src="js/sidebar-metadata.js"></script>
   <script defer src="js/sidebar.js"></script>
   <script defer src="js/bili-workbench.js"></script>
+  <script defer src="js/download-panel.js"></script>
 </head>
 <body>
   <header>
     <div class="heading">
       <label class="sr-only" for="scope" data-i18n="currentPage"></label>
       <select id="scope"><button type="button"><selectedcontent></selectedcontent></button></select>
+      <button id="downloads-toggle" type="button" class="icon-btn" aria-expanded="false" aria-controls="downloads-panel" data-i18n-title="downloadPanelTitle">
+        <svg class="download-indicator" viewBox="0 0 28 28" aria-hidden="true">
+          <circle class="indicator-track" cx="14" cy="14" r="11.5"></circle>
+          <circle class="indicator-progress" cx="14" cy="14" r="11.5" pathLength="100"></circle>
+          <path class="indicator-arrow" d="M14 5.5v12m-5-5 5 5 5-5M6 21h16"></path>
+          <g class="indicator-check"><circle cx="21" cy="20" r="6.5"></circle><path d="m18 20 2 2 4-4"></path></g>
+        </svg>
+      </button>
+      <section id="downloads-panel" aria-labelledby="downloads-title" hidden>
+        <div class="downloads-heading"><h2 id="downloads-title" data-i18n="downloadPanelTitle"></h2>
+          <button id="downloads-close" type="button" class="icon-btn" data-i18n-title="close"><svg class="ui-icon" aria-hidden="true"><use href="img/interface.svg#close"></use></svg><span class="sr-only" data-i18n="close"></span></button>
+        </div>
+        <p id="downloads-message" role="status"></p>
+        <div id="downloads-scroll">
+          <p id="downloads-empty" data-i18n="downloadPanelEmpty" hidden></p>
+          <section id="downloads-active" hidden><h3 data-i18n="downloadPanelActive"></h3><div class="download-entries"></div></section>
+          <section id="downloads-history" hidden>
+            <div class="downloads-heading"><h3 data-i18n="downloadPanelHistory"></h3><button type="button" id="downloads-clear" class="text-btn" data-i18n="downloadPanelClear"></button></div>
+            <div class="download-days"></div>
+          </section>
+        </div>
+      </section>
       <details id="more">
         <summary><span class="sr-only" data-i18n="moreFeatures"></span><span aria-hidden="true">•••</span></summary>
         <div class="menu">
@@ -70,7 +94,6 @@
       <button id="back" class="text-btn" data-i18n="sideBack"></button>
     </div>
     <p id="status" role="status"></p>
-    <section id="media-tasks" hidden><h3 data-i18n="mediaTasks"></h3><div></div></section>
     <p id="empty" hidden></p>
     <div id="image-tools" hidden>
       <select id="image-sort"><option value="page" data-i18n="imagePageOrder"></option><option value="pixels" data-i18n="imagePixelsFirst"></option><option value="size" data-i18n="imageBytesFirst"></option></select>

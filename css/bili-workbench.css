@@ -7,7 +7,6 @@
 #bili-entry span {flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--muted); font-size:var(--type-caption)}
 #bili-entry > .ui-icon:last-child {width:14px; color:var(--muted)}
 .workbench-open > :is(header,main,footer) {display:none}
-:root:has(> body.workbench-open) {scrollbar-gutter:auto}
 #bili-workbench {
     --gutter:clamp(10px,3vw,18px);
     height:100dvh; max-width:760px; margin:auto; display:grid; grid-template-rows:auto minmax(0,1fr) auto;
@@ -15,7 +14,7 @@
 }
 .work-heading,.work-policy {min-width:0; background:var(--card); overflow:auto; overscroll-behavior:contain}
 .work-heading {display:grid; gap:6px; max-height:48dvh; padding:6px var(--gutter) 8px; border-bottom:1px solid var(--line)}
-.work-nav,.work-title,.work-tools,.console-head {display:flex; align-items:center; flex-wrap:wrap; gap:var(--space-2)}
+.work-nav,.work-title,.work-tools {display:flex; align-items:center; flex-wrap:wrap; gap:var(--space-2)}
 .work-nav {justify-content:space-between}
 .work-nav .text-btn {display:inline-flex; align-items:center; gap:6px; min-height:28px; color:var(--muted); padding:2px 4px}
 .work-title {align-items:baseline; gap:4px 10px}
@@ -31,7 +30,7 @@
 .work-input input:focus-visible {outline:0}
 .work-input input::-webkit-search-cancel-button {appearance:none}
 .work-tools {gap:4px}
-.work-tools button,.console-row button {min-height:28px; padding:3px 8px; font-size:var(--type-control)}
+.work-tools button {min-height:28px; padding:3px 8px; font-size:var(--type-control)}
 .selection-actions button {background:transparent; color:var(--muted); border-color:transparent; padding-inline:6px}
 .selection-actions #bili-all {color:var(--accent); background:var(--tint); font-weight:600}
 .selection-actions button:hover:enabled,.work-nav button:hover:enabled {background:var(--hover); color:var(--text)}
@@ -39,7 +38,7 @@
 #bili-tabs {max-height:4.5rem; overflow:auto; gap:4px}
 #bili-tabs button {max-width:100%; overflow-wrap:anywhere; background:var(--page); border-color:transparent}
 #bili-tabs [aria-pressed=true] {color:var(--accent); background:var(--tint); border-color:var(--accent); font-weight:600}
-#bili-note:not(:empty),.limit-notice,#bili-new {padding:7px 10px; border-radius:var(--radius-control); background:var(--tint); color:var(--accent); overflow-wrap:anywhere}
+#bili-note:not(:empty),#bili-new {padding:7px 10px; border-radius:var(--radius-control); background:var(--tint); color:var(--accent); overflow-wrap:anywhere}
 #bili-note:empty,.episode-row small:empty {display:none}
 .work-body {min-width:0; min-height:0; overflow:auto; overscroll-behavior:contain; scrollbar-width:thin; padding:4px var(--gutter) 12px}
 #bili-pages {padding-top:8px}
@@ -96,14 +95,6 @@
 #bili-policy select {width:100%; font-size:var(--type-control)}
 .policy-flag {display:flex; align-items:center; gap:6px; font-size:var(--type-control)}
 #bili-start {display:flex; gap:8px; align-items:center; justify-content:center; width:100%; min-height:36px; font-size:var(--type-body); font-weight:650}
-.batch-console {display:grid; gap:6px}
-.console-head {justify-content:space-between}
-.batch-console progress {width:100%; height:6px; accent-color:var(--accent)}
-.console-current {overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
-.console-rows {max-height:45dvh; overflow:auto}
-.console-row {border-top:1px solid var(--line); padding:8px 0; display:flex; align-items:center; flex-wrap:wrap; gap:6px; overflow-wrap:anywhere}
-.console-row>span {width:100%}
-.console-row small,.batch-console>small {color:var(--muted)}
 :is(#folder-fallback,#batch-confirm) {border:1px solid var(--line); border-radius:var(--radius-panel); padding:20px; background:var(--card); color:inherit; max-width:min(28rem,92vw); box-shadow:var(--shadow)}
 dialog::backdrop {background:rgb(15 18 29 / .45)}
 :is(#folder-fallback,#batch-confirm) form {display:flex; justify-content:flex-end; gap:8px; flex-wrap:wrap; margin-top:16px}

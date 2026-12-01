@@ -8,30 +8,34 @@ function bytes(value) {
     return Number(amount.toFixed(index ? 1 : 0)) + " " + units[index];
 }
 
-function trackAmount(track,duration) {
-    const captured = Number(track.record?.size);
-    const exact = Number.isSafeInteger(captured) && captured > 0 ? captured : Number(track.size);
-    if (Number.isSafeInteger(exact) && exact > 0) return {value:exact,estimated:false};
-    const value = Math.round(Number(track.bitrate) * Number(duration) / 8);
+function bitrateAmount(bitrate,duration) {
+    if (!(bitrate > 0 && duration > 0)) return;
+    const value = Math.round(bitrate * duration / 8);
     if (Number.isSafeInteger(value) && value > 0) return {value,estimated:true};
 }
 
-function trackSizeLabel(track,duration) {
-    if (track.segments) return segmentSize(track,duration).text;
-    if (isM3U8(track.record) || isMPD(track.record)) {
-        if (track.partSize && (!track.partSize.estimated || !track.bitrate))
-            return track.partSize.estimated ? i18n("sideEstimatedSize",bytes(track.partSize.value)) : bytes(track.partSize.value);
-        const size = Math.round(track.bitrate * (track.duration || duration) / 8);
-        return Number.isSafeInteger(size) && size > 0 ? i18n("sideEstimatedSize",bytes(size)) : "";
+function trackAmount(track,duration) {
+    if (track.record && (isM3U8(track.record) || isMPD(track.record))) {
+        if (track.partSize && (!track.partSize.estimated || !track.bitrate)) return track.partSize;
+        return bitrateAmount(track.bitrate,track.duration || duration);
     }
-    const amount = trackAmount(track,duration);
+    const captured = Number(track.record?.size);
+    const exact = Number.isSafeInteger(captured) && captured > 0 ? captured : Number(track.size);
+    if (Number.isSafeInteger(exact) && exact > 0) return {value:exact,estimated:false};
+    return bitrateAmount(track.bitrate,track.duration || duration);
+}
+
+function sizeText(amount) {
     return !amount ? "" : amount.estimated ? i18n("sideEstimatedSize",bytes(amount.value)) : bytes(amount.value);
 }
 
 function segmentSize(track,duration) {
-    const pictures = track.videoVersions || [], sounds = track.audioVersions || [];
-    const pictureBytes = pictures.map(t => trackAmount(t,duration)?.value);
-    if (!pictures.length || pictureBytes.some(n => !n)) return {text:""};
+    const pictures = (track.videoVersions || []).map(version => {
+        const total = bitrateAmount(version.totalBitrate,duration);
+        return {value:total?.value || trackAmount(version,duration)?.value,includesAudio:!!total || version.includesAudio};
+    });
+    if (!pictures.length || pictures.some(t => !t.value)) return {text:""};
+    const sounds = track.audioVersions || [];
     const soundBytes = sounds.map(t => trackAmount(t,duration)?.value);
     const paired = soundBytes.length > 0 && soundBytes.every(n => n > 0);
     const includesSound = pictures.every(t => t.includesAudio || paired);
@@ -39,14 +43,28 @@ function segmentSize(track,duration) {
     // With a mix of combined and picture-only rates a single range would be misleading.
     if (!includesSound && pictures.some(t => t.includesAudio)) return {text:""};
     const lowAudio = paired ? Math.min(...soundBytes) : 0, highAudio = paired ? Math.max(...soundBytes) : 0;
-    const low = bytes(Math.min(...pictureBytes.map((n,i) => n + (pictures[i].includesAudio ? 0 : lowAudio))));
-    const high = bytes(Math.max(...pictureBytes.map((n,i) => n + (pictures[i].includesAudio ? 0 : highAudio))));
+    const low = bytes(Math.min(...pictures.map(t => t.value + (t.includesAudio ? 0 : lowAudio))));
+    const high = bytes(Math.max(...pictures.map(t => t.value + (t.includesAudio ? 0 : highAudio))));
     let value = low;
     if (low !== high) {
         const [number,unit] = low.split(" ");
         value = (high.endsWith(" " + unit) ? number : low) + "–" + high;
     }
     return {text:i18n("sideEstimatedSize",value),pictureOnly:!includesSound};
+}
+
+function downloadSize(group,track,duration) {
+    if (track.segments) return segmentSize(track,duration);
+    const total = track.totalSize || bitrateAmount(track.totalBitrate,track.duration || duration);
+    if (total) return {text:sizeText(total)};
+    const amount = trackAmount(track,duration), split = usesSeparateAudio(group,track);
+    if (split && amount) {
+        const sound = defaultAudioTrack(group);
+        const audio = sound && trackAmount(sound,duration);
+        if (audio && Number.isSafeInteger(amount.value + audio.value))
+            return {text:i18n("sideEstimatedSize",bytes(amount.value + audio.value))};
+    }
+    return {text:sizeText(amount),pictureOnly:split || track.pictureOnly};
 }
 
 function encodingStats(track,duration) {
@@ -59,26 +77,26 @@ function encodingStats(track,duration) {
     return [fps && Number(Number(fps).toFixed(2)) + " fps",speed && (bitrate ? speed : "≈" + speed)].filter(Boolean);
 }
 
-function qualityLabel(track,duration) {
+function qualityLabel(group,track,duration,siteTier) {
     const codec = track.codec || (track.segments ? i18n.sideAutomatic : "");
-    const name = track.label || codec || (track.rendition ? i18n(types[track.kind]) + " " + track.rendition : track.record.name);
-    return [name,track.label && codec,trackSizeLabel(track,duration),
+    const label = siteTier || track.label;
+    const name = label || codec || (track.rendition ? i18n(types[track.kind]) + " " + track.rendition : track.record.name);
+    const size = cardMetadata(group,track,duration).size;
+    return [name,label && codec,size !== "—" && size,
         ...encodingStats(track,duration)].filter(Boolean).join(" · ");
 }
 
-function cardMetadata(group,track,duration,split) {
+function cardMetadata(group,track,duration) {
     const record = track.record, media = group.kind === "video" || group.kind === "audio";
     const mode = mainDownloadMode(group,track);
     const saved = mediaJobs.findLast(j => j.tabId === tabId && j.key === track.key && j.mode === mode && j.state === "done" && j.result)?.result ||
         outcomes.get(track.key)?.result;
     const ext = SnagFormat.extension(record);
     let format = isM3U8(record) ? "HLS" : isMPD(record) ? "DASH" : ext.toUpperCase();
-    let size, sizeLabel = i18n.sideCardSize, formatLabel = i18n.sideCardFormat;
+    const amount = downloadSize(group,track,duration);
+    let size = amount.text, sizeLabel = amount.pictureOnly ? i18n.sidePictureSize : i18n.sideCardSize, formatLabel = i18n.sideCardFormat;
     let codec = track.codec || SnagFormat.codec(record.codecs || record.type,group.kind), codecLabel = i18n.sideCodec;
     if (track.segments) {
-        const amount = segmentSize(track,duration);
-        size = amount.text;
-        if (amount.pictureOnly) sizeLabel = i18n.sidePictureSize;
         format = "MP4";
         formatLabel = i18n.sideExpectedFormat;
         const versions = track.videoVersions || [];
@@ -86,9 +104,6 @@ function cardMetadata(group,track,duration,split) {
             codec = versions[0].codec;
             codecLabel = i18n.sideExpectedCodec;
         }
-    } else {
-        size = trackSizeLabel(track,duration);
-        if (split || track.pictureOnly) sizeLabel = i18n.sidePictureSize;
     }
     const sizeBeforeSave = saved && size;
     if (saved) {
@@ -102,7 +117,7 @@ function cardMetadata(group,track,duration,split) {
 
 function showFileMetadata(row,track,quality,duration,split,paired) {
     const {group,node} = row, point = group.point;
-    const data = cardMetadata(group,track,duration,split);
+    const data = cardMetadata(group,track,duration);
     const dimensions = track.image?.width && track.image.height && track.image.width + " × " + track.image.height;
     const context = [data.kind,data.media && duration > 0 && secToTime(duration),dimensions];
     node.querySelector(".resource-context").textContent = context.filter(Boolean).join(" · ");

@@ -131,7 +131,8 @@ function sidebarGroups(records, frames, pickedKey, currentVideo, route, sources 
                 seen.add(key);
                 group.tracks.push({...track,key,streamQuality,streamPlaylist:true,streamObserved:variant.observed,observedAt:variant.observedAt,
                     bandwidth:variant.bandwidth || bitrate,label:SnagPlayer.quality("",height,fps),codec,bitrate,fps,
-                    duration:variant.duration || track.duration,partSize:variant.partSize,pictureOnly:variant.pictureOnly});
+                    duration:variant.duration || track.duration,partSize:variant.partSize,pictureOnly:variant.pictureOnly,
+                    totalSize:variant.totalSize,totalBitrate:variant.totalBitrate});
             }
             continue;
         }
@@ -169,17 +170,18 @@ function sidebarGroups(records, frames, pickedKey, currentVideo, route, sources 
             const segments = {videoId:watch.videoId,height:Number(match[1]),fps:Number(match[2]),duration:item.duration,manifests:watch.manifests};
             const base = {key:"youtube:"+watch.videoId+":"+label,kind:"video",label,segments,record:{name:item.title || "YouTube",fromPage:true}};
             const listed = variants.filter(v=>v.label === label);
-            // Some players announce a codec before exposing its bitrate or byte count.
-            const docs = descriptions.filter(d=>d.type.startsWith('video/') && d.label === label).flatMap(d=>{
-                if (d.size || d.bitrate) return [d];
-                const rates = listed.filter(v=>v.codec === d.codec && v.bitrate > 0);
-                return rates.length ? rates : [d];
+            const docs = descriptions.filter(d=>d.type.startsWith('video/') && d.label === label);
+            const versions = [...new Set([...docs,...listed].map(v=>v.codec))].flatMap(codec=>{
+                const paths = listed.filter(v=>v.codec === codec), files = docs.filter(d=>d.codec === codec);
+                // Downloads try the manifest first. Use its combined rate when it describes the complete output.
+                if (!files.length || paths.some(v=>v.totalBitrate || v.includesAudio && v.bitrate)) return paths;
+                const rates = paths.filter(v=>v.bitrate > 0);
+                return files.flatMap(d=>d.size || d.bitrate || !rates.length ? [d] : rates);
             });
             const audioDocs = descriptions.filter(d=>d.type.startsWith('audio/'));
             const sounds = audioDocs.some(d=>d.defaultAudio) ? audioDocs.filter(d=>d.defaultAudio) : audioDocs;
             const listedCodecs = new Set(listed.map(v=>v.codec));
             if (!direct.length) {
-                const versions = [...docs,...listed.filter(v => !docs.some(d => d.codec === v.codec))];
                 group.tracks.unshift({...base,videoVersions:versions,audioVersions:sounds});
                 if (listedCodecs.size <= 1 && !docs.some(d => d.codec && !listedCodecs.has(d.codec))) continue;
             }
@@ -187,9 +189,8 @@ function sidebarGroups(records, frames, pickedKey, currentVideo, route, sources 
                 if (direct.some(t=>t.codec === codec)) continue;
                 const paths = listed.filter(v=>v.codec === codec);
                 const manifests = [...new Set(paths.map(v=>v.source))];
-                const known = docs.filter(d=>d.codec === codec);
                 group.tracks.push({...base,key:base.key+':'+codec,codec,segments:{...segments,codec,manifests},
-                    videoVersions:known.length ? known : paths,audioVersions:sounds});
+                    videoVersions:versions.filter(v=>v.codec === codec),audioVersions:sounds});
             }
         }
         if (group.tracks.length) groups.set(item.key,group);

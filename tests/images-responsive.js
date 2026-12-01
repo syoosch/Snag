@@ -80,6 +80,29 @@ test('响应式正文图、跨域补抓与动态背景',async t=>{
     assert.equal(await p.eval('scrollY'),0);
     t.check('筛选前页面即返回 picture、1x、2x 与 w 描述符的真实像素；首屏外的背景与封面无需滚动也会参与尺寸排序和 1280 筛选',true);
 
+    const total = await p.eval('Number(document.querySelector("[data-filter=image] .filter-count").textContent)');
+    assert.ok(total > 45);
+    assert.equal((await names()).length,45);
+    await click(p,'multi'); await click(p,'select-all');
+    assert.equal(await p.eval('$id("save-selected").textContent'),await p.eval('i18n.download')+' ('+total+')');
+    await click(p,'save-selected');
+    await check(p,'$id("batch-confirm").open');
+    assert.equal(await p.eval('$id("batch-confirm-text").textContent'),await p.eval('i18n("confirmDownload",["'+total+'"])'));
+    await p.eval('$id("batch-confirm").querySelector("[value=cancel]").click()');
+    await click(p,'load-more');
+    const checkedNames = () => p.eval('Array.from(document.querySelectorAll("#cards .resource:has(.check:checked) h3"),n=>n.textContent).sort()');
+    assert.equal((await checkedNames()).length,total);
+    await p.eval('$id("cards").lastElementChild.querySelector(".check").click()');
+    const selected = await checkedNames();
+    assert.equal(selected.length,total-1);
+    for (const order of ['size','page','pixels']) {
+        await input(p,'image-sort',order,'change');
+        assert.deepEqual(await checkedNames(),selected,'selection after sorting by '+order);
+        assert.ok(await p.eval('$id("select-all").indeterminate'));
+    }
+    await click(p,'multi');
+    t.check('全选覆盖尚未展开的主图，批量保存数量准确，换排序保留逐张勾选和已展开的列表',true);
+
     await input(p,'image-min','640','change');
     for (const title of ['Avatar poster','新头像分享 / 徽章设计稿','评论区配图','Breakpoint','Retina']) assert.ok((await names()).includes(title),title);
     await input(p,'image-sort','page','change');await input(p,'image-min','0','change');

@@ -163,9 +163,15 @@ function streamListDetails(list,cache,resolve = url => url,observation = url => 
         const seen = child && observation(child);
         const childList = child && cache.get(child)?.list;
         const partSize = measure(childList,v.bitrate);
+        const audioList = v.externalAudio && v.audioUrl && cache.get(resolve(v.audioUrl))?.list;
+        const audioSize = partSize && audioList && measure(audioList);
+        const sum = audioSize && partSize.value + audioSize.value;
+        // A master's BANDWIDTH already covers the complete HLS variant, including its audio group.
+        const totalBitrate = v.audioUrl ? v.bitrate : v.totalBitrate;
         const key = v.url && MediaSources.contentPath(v.url);
         return {...v,identity:key && identities.get(key) ? key : v.url || v.repId,observed:!!seen,observedAt:seen?.getTime || 0,
-            partSize,pictureOnly:v.pictureOnly || (!!partSize && v.externalAudio),duration:childList?.duration || list.duration};
+            partSize,totalSize:Number.isSafeInteger(sum) && sum > 0 ? {value:sum,estimated:true} : undefined,totalBitrate,
+            pictureOnly:v.pictureOnly || (!!partSize && v.externalAudio),duration:childList?.duration || list.duration};
     });
     return {variants,masterLayout:list.children.length ? list.layout : undefined,duration:list.duration,
         partSize:measure(list),pictureOnly:list.pictureOnly,unavailable:list.variants.length > 0 && !variants.length};

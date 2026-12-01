@@ -131,6 +131,10 @@ const MediaSources = (() => {
         const bytes = parts.reduce((sum,p) => sum + p.range.length,0);
         if (Number.isSafeInteger(bytes)) return bytes;
     }
+    function hlsAudio(tracks,groupId) {
+        const renditions = tracks.filter(a => a.TYPE === 'AUDIO' && groupId && a['GROUP-ID'] === groupId && a.URI);
+        return renditions.find(a => a.DEFAULT === 'YES') || renditions[0];
+    }
     async function hlsTracks(file, mode, read, wasRequested, level = 0) {
         if (level > 4) throw new Error('mediaBadFile');
         const {text,url} = await read(file);
@@ -164,8 +168,7 @@ const MediaSources = (() => {
             }
         }
         if (!variant) throw new Error('mediaSegmentQuality');
-        const audio = list.audio.filter(a => a.TYPE === 'AUDIO' && variant.AUDIO && a['GROUP-ID'] === variant.AUDIO && a.URI);
-        const chosen = audio.find(a => a.DEFAULT === 'YES') || audio[0];
+        const chosen = hlsAudio(list.audio,variant.AUDIO);
         const branch = (source,kind) => hlsTracks({...file,url:source,quality:file.quality?.url ? undefined : file.quality,
             kind:kind === 'audio' ? 'audio' : file.kind},kind,read,wasRequested,level + 1);
         if (mode === 'audio' && chosen) return branch(address(chosen.URI,url),'audio');
@@ -212,7 +215,7 @@ const MediaSources = (() => {
             const list = hls(text,url);
             const refs = hlsReferences(list,url);
             const streamLeaf = !refs.children.length && !list.variants.length && list.parts.some(p => !p.init);
-            return {...refs,variants:hlsVariants(list),parts:new Set(list.parts.map(p => p.url)),duration:list.duration,
+            return {...refs,variants:hlsVariants(list,url),parts:new Set(list.parts.map(p => p.url)),duration:list.duration,
                 pictureOnly:streamLeaf && refs.audio.length > 0 && list.audio.every(a => a.TYPE !== 'AUDIO' || a.URI),
                 streamLeaf,mediaParts:streamLeaf ? list.parts : undefined,rangeBytes:streamLeaf ? rangeSize(list.parts) : undefined};
         }
@@ -254,30 +257,57 @@ const MediaSources = (() => {
                 Number(duration[3] || 0)*60 + Number(duration[4] || 0)};
     }
     // Only metadata from the master playlist is needed to list the encodings.
-    function hlsVariants(list) {
+    function hlsVariants(list,base) {
         const audioTracks = list.audio.filter(t => t.TYPE === 'AUDIO');
         return list.variants.map(v => {
             const [w,h] = (v.RESOLUTION || '').split('x').map(Number);
             const audio = audioTracks.filter(t => t['GROUP-ID'] === v.AUDIO);
+            const chosen = hlsAudio(audio,v.AUDIO);
             return {url:v.url,height:Math.min(w,h) || 0,fps:Number(v['FRAME-RATE']) || 0,codec:SnagFormat.codec(v.CODECS,'video'),
                 bandwidth:Number(v.BANDWIDTH) || 0,bitrate:Number(v['AVERAGE-BANDWIDTH'] || v.BANDWIDTH) || 0,
                 externalAudio:audio.length > 0 && audio.every(t => t.URI),
+                audioUrl:chosen && address(chosen.URI,base),
                 includesAudio:audio.length > 0 || !!SnagFormat.codec(v.CODECS,'audio')};
         });
     }
+    function dashAudioBitrate(audio) {
+        // The downloader takes the highest bandwidth in mpd-parser's default audio group.
+        // When there is no explicit main group, only use a rate common to every possible choice.
+        const groups = new Map();
+        for (const rep of audio) {
+            const set = rep.parentElement;
+            const lang = rep.getAttribute('lang') || set.getAttribute('lang');
+            const label = rep.getAttribute('label') || set.querySelector(':scope > Label')?.textContent.trim() || set.getAttribute('label');
+            const role = set.querySelector(':scope > Role')?.getAttribute('value');
+            const key = label || (lang ? lang + (role ? ' (' + role + ')' : '') : 'main');
+            const main = role === 'main', group = groups.get(key) || {main,rate:0};
+            if (group.main !== main) return;
+            group.rate = Math.max(group.rate,Number(rep.getAttribute('bandwidth') || set.getAttribute('bandwidth')) || 0);
+            groups.set(key,group);
+        }
+        const candidates = [...groups.values()], mains = candidates.filter(g => g.main);
+        const rates = new Set((mains.length ? mains : candidates).map(g => g.rate));
+        if (rates.size === 1) return rates.values().next().value;
+    }
     function dashVariants(xml) {
         const representations = Array.from(xml.getElementsByTagNameNS('*','Representation'));
-        const independentAudio = representations.some(r => /audio/i.test(r.getAttribute('mimeType') ||
-            r.parentElement?.getAttribute('mimeType') || r.parentElement?.getAttribute('contentType') || ''));
+        const audio = representations.filter(r => {
+            const mime = r.getAttribute('mimeType') || r.parentElement?.getAttribute('mimeType');
+            return mime === 'audio/mp4' || mime === 'audio/webm' || (r.getAttribute('contentType') || r.parentElement?.getAttribute('contentType')) === 'audio';
+        });
+        const soundRate = xml.getElementsByTagNameNS('*','Period').length === 1 && dashAudioBitrate(audio);
         return representations.map(rep => {
             const attr = name => rep.getAttribute(name) || rep.parentElement?.getAttribute(name);
             const [rate,divisor = 1] = (attr('frameRate') || '').split('/').map(Number);
+            const bitrate = Number(attr('bandwidth')), codecs = attr('codecs');
+            const includesAudio = !!SnagFormat.codec(codecs,'audio');
             return {repId:rep.getAttribute('id'),height:Math.min(Number(attr('width')),Number(attr('height'))),fps:rate/divisor || 0,
-                codec:SnagFormat.codec(attr('codecs'),'video'),bitrate:Number(attr('bandwidth')),type:attr('mimeType') || attr('contentType'),pictureOnly:independentAudio};
+                codec:SnagFormat.codec(codecs,'video'),bitrate,type:attr('mimeType') || attr('contentType'),includesAudio,
+                pictureOnly:audio.length > 0 && !includesAudio,totalBitrate:!includesAudio && bitrate > 0 && soundRate > 0 ? bitrate + soundRate : undefined};
         }).filter(v => !/^audio/i.test(v.type) && (v.height || v.codec || /^video/i.test(v.type)));
     }
     function videoVariants(text,source) {
-        const variants = source.playlist === 'hls' ? hlsVariants(hls(text,source.url)) : dashVariants(dashDocument(text));
+        const variants = source.playlist === 'hls' ? hlsVariants(hls(text,source.url),source.url) : dashVariants(dashDocument(text));
         return variants.filter(v=>v.height && v.codec);
     }
     async function dashTracks(file,mode,read) {

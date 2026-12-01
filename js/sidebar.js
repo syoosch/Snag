@@ -9,6 +9,7 @@ const srcdocFrames = new Map();
 const selections = new Set(), choices = new Map(), downloads = new Map(), outcomes = new Map();
 const fixedTab = Number(new URLSearchParams(location.search).get("tabId")) || null;
 let tabId, windowId, generation = 0, connectionId = 0, tabQuery = 0;
+let sourcePageUrl = "", sourcePagePrivate = false;
 let filter = "video", picked = null, picking = false, multi = false, limit = 45;
 let imageGrid = true;
 let directPick = null;
@@ -584,6 +585,8 @@ async function tabOptions() {
 }
 async function refreshTab(id, nextUrl) {
     const epoch = ++generation;
+    sourcePageUrl = "";
+    sourcePagePrivate = false;
     lookupAbort?.abort();
     publicLookup?.abort();
     lookupAbort = videoLookup = videoRoute = currentVideo = null;
@@ -618,6 +621,8 @@ async function refreshTab(id, nextUrl) {
     try {
         const tab = await chrome.tabs.get(id);
         if (epoch !== generation) return;
+        sourcePageUrl = nextUrl || tab.url || "";
+        sourcePagePrivate = !!tab.incognito;
         availableTab = /^https?:/.test(tab.url || "");
         videoRoute = SnagBili.route(nextUrl || tab.url);
         batchRoute = BiliCatalog.route(nextUrl || tab.url);
@@ -643,7 +648,10 @@ async function refreshTab(id, nextUrl) {
             for (const frame of list || []) connectFrame(frame, epoch);
         }
     } catch {
-        if (epoch === generation) { BiliWorkbench.navigate(null,id,epoch); say(i18n.sideUnavailable); }
+        if (epoch === generation) {
+            BiliWorkbench.navigate(null,id,epoch);
+            if (availableTab) say(i18n.dataFetchFailed);
+        }
     } finally {
         if (epoch === generation) { loading = false; render(); }
     }
@@ -712,8 +720,8 @@ function stopDetail(row) {
 }
 function fileDetailText(group,track) {
     const record = track.record, duration = group.info?.duration || group.point?.duration || track.duration;
-    const size = isM3U8(record) || isMPD(record) ? trackSizeLabel(track,duration) : record.size > 0 && bytes(record.size);
-    return [record.name,record.type,...encodingStats(track,duration),size].filter(Boolean).join(" · ");
+    const size = isM3U8(record) || isMPD(record) ? downloadSize(group,track,duration).text : record.size > 0 && bytes(record.size);
+    return [record.name,record.type,track.qualityId && track.label,...encodingStats(track,duration),size].filter(Boolean).join(" · ");
 }
 function showDetails(row) {
     stopDetail(row);
@@ -855,17 +863,18 @@ function updateRow(row, group) {
     node.querySelector(".check").checked = selections.has(group.key);
     node.querySelector(".select-resource").hidden = !multi;
     node.querySelector(".select-resource span").textContent = i18n.sideSelect+' · '+heading.textContent;
-    const split = group.kind === "video" && (track.separate || group.biliId && !track.episodeCid);
-    const paired = split && group.tracks.some(item => item.kind === "audio");
-    const quality = fileQuality(group,track);
+    const split = usesSeparateAudio(group,track);
+    const paired = split && defaultAudioTrack(group);
+    const resolution = fileQuality(group,track);
     const duration = group.info?.duration || point?.duration || track.duration;
-    playback.hidden = !playing || playing === quality;
+    playback.hidden = !playing || playing === resolution;
     const selector = node.querySelector(".quality");
     const variants = group.kind === "image" ? [track] : group.tracks.filter(item => item.kind === group.kind);
-    const versions = displayTiers(row,variants,track,duration);
+    const {versions,siteTier} = displayTiers(row,variants,track,duration);
+    const quality = siteTier || resolution;
     selector.hidden = versions.length < 2;
     if (!selector.hidden) {
-        selectOptions(selector,versions.map(item => [item.key,qualityLabel(item,duration)]),track.key);
+        selectOptions(selector,versions.map(item => [item.key,qualityLabel(group,item,duration,siteTier)]),track.key);
         selector.title = selector.selectedOptions[0]?.textContent || "";
         selector.setAttribute("aria-label",i18n.sideVersion);
     }
@@ -909,7 +918,7 @@ function updateRow(row, group) {
     thumbnail(node.querySelector(".thumb"),group,record);
     if (!node.querySelector(".details").hidden) {
         if (row.activeTrack !== track.key || row.detailPoint !== point?.key || row.detailUrl !== record.url || row.detailOriginals!==group.originals?.join('\n')) showDetails(row);
-        else if (isM3U8(record) || isMPD(record)) node.querySelector(".detail-info").textContent = fileDetailText(group,track);
+        else if (track.qualityId || isM3U8(record) || isMPD(record)) node.querySelector(".detail-info").textContent = fileDetailText(group,track);
     }
     row.activeTrack = track.key;
 }
@@ -1015,16 +1024,21 @@ function render() {
     $id("rescan").disabled = $id("pick").disabled || !enabled || loading || scanLabel === "sideScanning";
     $id("reload-page").disabled = !availableTab || blocked || !enabled || loading;
     const empty = $id("empty");
-    empty.hidden = visible.length > 0 && !blocked;
-    empty.textContent = loading ? i18n.loadingData : blocked ? i18n.isBlockedSite :
-        !availableTab ? i18n.sideUnavailable : !enabled ? i18n.sidePaused :
-        picked ? i18n.sideWaiting : small.length ? i18n.imageOnlySmall : imageView && groups.some(g=>g.kind==='image') ? i18n.imageNoMatch : i18n.sideEmpty;
+    let message = "";
+    if (blocked) message = i18n.isBlockedSite;
+    else if (availableTab && !visible.length) {
+        if (!enabled) message = i18n.sidePaused;
+        else if (loading) message = i18n.loadingData;
+        else if (picked) message = i18n.sideWaiting;
+        else if (imageView && !small.length && groups.some(g => g.kind === "image")) message = i18n.imageNoMatch;
+    }
+    empty.textContent = message;
+    empty.hidden = !message;
     $id("help").hidden = !availableTab || blocked || !enabled || G.version < (G.isFirefox ? 128 : 102);
     updateBatch();
-    renderOtherJobs();
 }
 function selectableGroups() {
-    return visible.filter(group=>group.tracks.length && !group.noise && (group.kind!=='image' || rows.has(group.key)) &&
+    return visible.filter(group=>group.tracks.length && !group.noise &&
         (!group.rawSegment || $id("segments").open));
 }
 function updateBatch() {
@@ -1035,7 +1049,8 @@ function updateBatch() {
     $id("select-all").indeterminate = selected.length > 0 && !$id("select-all").checked;
     $id("image-folder-option").hidden = !(filter==='image' || selected.length && selected.every(g=>g.kind==='image'));
     $id("select-all").disabled = !selectable.length;
-    $id("copy-selected").disabled = $id("save-selected").disabled = !selected.length || selected.some(group => tierRequests.get(group.key)?.pending);
+    $id("copy-selected").disabled = !selected.length || selected.some(group => tierRequests.get(group.key)?.pending);
+    $id("save-selected").disabled = $id("copy-selected").disabled;
     if (selected.some(group => choice(group)?.segments)) $id("copy-selected").disabled = true;
     $id("save-selected").textContent = i18n.download + " (" + selected.length + ")";
 }
@@ -1061,12 +1076,7 @@ async function downloadGroup(group,destination) {
     if (!destination) return withDestination(false,null,target => downloadGroup(group,target));
     const track = choice(group);
     if (track.record.inline) {
-        if (!destination.ticket) return downloadTrack(track,destination);
-        const target=await SnagFolders.resolve(destination), blob=await (await fetch(track.record.url)).blob();
-        const name=downloadData(track).downFileName;
-        await SnagFolders.write(target.handle,target.path,name,blob,new AbortController().signal);
-        outcomes.set(track.key,{text:i18n.downloaded,result:{size:blob.size,ext:SnagFormat.extension(track.record)}}); scheduleRender();
-        return;
+        return destination.ticket ? startMedia(group,'full',null,destination) : downloadTrack(track,destination,group);
     }
     if (group.kind==='image' && (destination.imageBatch || SidebarImages.urls(group).length>1 || track.image?.protectedPreview || SnagImageSources.needsReferrer(new URL(track.record.url))))
         return startMedia(group,'full',null,destination);
@@ -1077,6 +1087,8 @@ async function downloadGroup(group,destination) {
 async function downloadTrack(track,destination,group) {
     if (outcomes.get(track.key)?.pending) return;
     const epoch = generation;
+    const origin = {sourceUrl:sourcePageUrl,sourceIncognito:sourcePagePrivate,
+        title:group ? title(group,track.record) : track.record.name};
     outcomes.set(track.key,{ text:i18n.sideDownloading, pending:true });
     scheduleRender();
     try {
@@ -1085,6 +1097,11 @@ async function downloadTrack(track,destination,group) {
         const filename = destination.path ? SnagFolders.filename(destination.path,data.downFileName || data.name || data.title) : data.downFileName;
         const result = await saveCapturedFile(data, { useParser:true, editCommand: args => prompt(i18n.confirm,args), notify:say,
             filename,saveAs:destination.saveAs });
+        if (result.id != null || result.handedOff) {
+            const entry = result.id != null ? {downloadHistory:'associate',fileId:result.id} :
+                {downloadHistory:'record',state:'handedOff',filename};
+            chrome.runtime.sendMessage({...entry,...origin}).catch(() => {});
+        }
         if (epoch !== generation) return;
         if (result.id != null) {
             downloads.set(result.id, { track, epoch,destination,group });
@@ -1107,7 +1124,7 @@ function downloadState(id,state,error) {
     if (job.epoch !== generation) return;
     const { track } = job;
     if (!G.disableInternalDownloader && (track.record.requestId || job.group?.kind==='image') && /^(SERVER_|NETWORK_FAILED)/.test(error || "")) {
-        startMedia(job.group || {key:track.key,kind:track.kind,tracks:[track]},'full',null,job.destination).then(() => {
+        startMedia(job.group || {key:track.key,kind:track.kind,tracks:[track]},'full',null,job.destination,id).then(() => {
             if (job.epoch === generation) outcomes.delete(track.key);
         }).catch(() => {
             if (job.epoch === generation) outcomes.set(track.key,{ text:i18n.sideInterrupted });
@@ -1150,9 +1167,10 @@ chrome.webNavigation.onCommitted.addListener(event => {
     if (event.tabId === tabId && event.frameId === 0) refreshTab(tabId);
 });
 function playbackNavigation(event) {
-    if (event.tabId === tabId && event.frameId === 0 &&
-        (SnagBili.route(event.url)?.key !== videoRoute?.key || BiliCatalog.route(event.url)?.key !== batchRoute?.key ||
-        SnagPlayer.youtubeId(event.url) !== watchId)) refreshTab(tabId,event.url);
+    if (event.tabId !== tabId || event.frameId !== 0) return;
+    sourcePageUrl = event.url;
+    if (SnagBili.route(event.url)?.key !== videoRoute?.key || BiliCatalog.route(event.url)?.key !== batchRoute?.key ||
+        SnagPlayer.youtubeId(event.url) !== watchId) refreshTab(tabId,event.url);
 }
 chrome.webNavigation.onHistoryStateUpdated.addListener(playbackNavigation);
 chrome.webNavigation.onReferenceFragmentUpdated.addListener(playbackNavigation);
@@ -1215,10 +1233,41 @@ $id("pick").onclick = async () => {
 document.addEventListener("keydown",event => {
     if (event.key === "Escape" && picking) { stopPicker(); say(); render(); }
 });
+// Resolve the destination before confirmation. Browsers can destroy the sidebar immediately
+// after the click, including while an IndexedDB read or an inferred-original check is pending.
+let batchFolder, folderRevision = 0;
+async function prepareBatchFolder() {
+    const revision = ++folderRevision;
+    const prior = batchFolder;
+    batchFolder = null;
+    if (prior?.ticket && !prior.uses) SnagFolders.takeTicket(prior.ticket).catch(() => {});
+    try {
+        const config = await SnagFolders.settings();
+        let ticket, granted;
+        if (config.mode === 'local' && config.handle) {
+            granted = await SnagFolders.permission(config.handle);
+            ticket = await SnagFolders.issueTicket(config.handle);
+        }
+        if (revision !== folderRevision) {
+            if (ticket) await SnagFolders.takeTicket(ticket);
+            return;
+        }
+        batchFolder = {config,ticket,granted,uses:0,created:Date.now()};
+        updateBatch();
+    } catch (error) { if (multi && revision === folderRevision) say(error.message); }
+}
+new BroadcastChannel('snag-folder-settings').onmessage = prepareBatchFolder;
+window.addEventListener('pagehide',() => {
+    if (batchFolder?.ticket && !batchFolder.uses) SnagFolders.takeTicket(batchFolder.ticket).catch(() => {});
+});
+prepareBatchFolder();
 $id("multi").onclick = () => { multi = !multi; selections.clear(); render(); };
 for (const [id,label] of [['image-sort','imageSort'],['image-min','imageAnySize'],['image-format','imageAnyFormat']]) {
     $id(id).setAttribute('aria-label',i18n(label));
-    $id(id).onchange=()=>{ selections.clear(); limit=45; render(); };
+    $id(id).onchange=()=>{
+        if (id !== 'image-sort') { selections.clear(); limit=45; }
+        render();
+    };
 }
 for (const format of SidebarImages.formats)
     $id('image-format').add(new Option(format,format));
@@ -1234,30 +1283,53 @@ $id("select-all").onchange = event => {
 };
 $id("copy-selected").onclick = () => copyTracks(visible.filter(group => selections.has(group.key)).map(choice));
 $id("save-selected").onclick = async () => {
-    const jobs = visible.filter(group => selections.has(group.key));
-    if (!jobs.length) return;
-    const epoch=generation, id=tabId, byTitle=jobs.every(g=>g.kind==='image') && $id('image-folder').checked;
-    const save=config=>withDestination(true,null,async target => {
-        if (byTitle) {
-            const page=await chrome.tabs.get(id);
-            const folder=SnagFolders.component(page.title) || SnagFolders.component(new URL(page.url).hostname) || i18n.sideImages;
-            target={...target,path:[target.path,folder].filter(Boolean).join('/')};
+    const selected = visible.filter(group => selections.has(group.key));
+    if (!selected.length) return;
+    const epoch = generation;
+    if (!batchFolder || batchFolder.ticket && Date.now()-batchFolder.created >= 23*3600000) await prepareBatchFolder();
+    const folder = batchFolder;
+    if (!folder || epoch !== generation) return;
+    const images = selected.filter(g=>g.kind === 'image'), others = selected.filter(g=>g.kind !== 'image');
+    const batchTitle = $id('scope').selectedOptions[0]?.text || i18n.sideImages;
+    const byTitle = !others.length && $id('image-folder').checked;
+    const request = images.length && {imageBatch:crypto.randomUUID(),tabId,windowId,sourceUrl:sourcePageUrl,
+        sourceIncognito:sourcePagePrivate,batchTitle,items:images.map(imageRequest)};
+    async function save() {
+        folder.uses++;
+        try {
+            let target = {path:folder.config.relative || '',saveAs:false};
+            if (folder.config.mode === 'local') {
+                const answer = folder.granted ? 'local' : await folderChoice(folder.config.handle);
+                if (answer === 'local') target = {ticket:folder.ticket,saveAs:false};
+                else if (answer === 'browser') target = {path:'',saveAs:false};
+                else return;
+            }
+            if (byTitle) target.path = [target.path,SnagFolders.component(batchTitle) || i18n.sideImages].filter(Boolean).join('/');
+            if (request) {
+                const receipt = await mediaCommand('imageBatchStart',{request:{...request,destination:target}});
+                if (receipt?.needsPermission) {
+                    folder.granted = false;
+                    const answer = await folderChoice(folder.config.handle);
+                    if (answer !== 'local' && answer !== 'browser') return;
+                    await mediaCommand('imageBatchRetry',{id:request.imageBatch,keys:receipt.keys,browserFallback:answer === 'browser'});
+                    if (answer === 'browser') target = {path:'',saveAs:false};
+                }
+            }
+            for (const group of others) {
+                if (epoch !== generation) break;
+                try { await downloadGroup(group,target); } catch (error) { say(error.message); }
+            }
+        } catch (error) { say(error.message); }
+        finally {
+            folder.uses--;
+            if (folder.ticket && !folder.uses && folder !== batchFolder) SnagFolders.takeTicket(folder.ticket).catch(() => {});
         }
-        const imageTarget=jobs.some(group=>group.kind==='image') ? {...target,imageBatch:crypto.randomUUID()} : target;
-        for (const group of jobs) {
-            if (epoch!==generation) return;
-            try { await downloadGroup(group,group.kind==='image' ? imageTarget : target); } catch (error) { say(error.message); }
-        }
-    },config).catch(error => say(error.message));
-    if (jobs.length<10) return save();
-    let config;
-    try { config=await SnagFolders.settings(); }
-    catch (error) { say(error.message); return; }
-    if (epoch!==generation) return;
+    }
+    if (selected.length<10) return save();
     const dialog=$id('batch-confirm');
-    dialog.querySelector('p').textContent=i18n("confirmDownload",[String(jobs.length)]);
+    dialog.querySelector('p').textContent=i18n("confirmDownload",[String(selected.length)]);
     dialog.querySelector('form').onsubmit=event=>{
-        if (event.submitter?.value==='save' && epoch===generation) save(config);
+        if (event.submitter?.value==='save' && epoch===generation) save();
     };
     dialog.onclose=()=>{ dialog.querySelector('form').onsubmit=null; };
     dialog.showModal();

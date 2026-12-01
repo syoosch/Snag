@@ -3,7 +3,7 @@
 globalThis.BiliWorkbench = (() => {
     const ui = id => document.getElementById('bili-'+id);
     const bench = ui('workbench');
-    const selected = new Map(), consoles = new Map();
+    const selected = new Map();
     const covers = new WeakMap();
     const groupButtons = new WeakMap();
     const collapsed = new Set(), collapsedMatches = new Set(), pendingParts = new WeakSet();
@@ -484,7 +484,8 @@ globalThis.BiliWorkbench = (() => {
                 }
             }
             const items = [...unique.values()].filter(row=>selected.has(row.key) && !row.invalid);
-            const request = {title:catalog.title,catalog:catalog.key,items,policy:{...policy}};
+            const request = {title:catalog.title,catalog:catalog.key,items,policy:{...policy},
+                sourceUrl:sourcePageUrl,sourceIncognito:sourcePagePrivate};
             if (batchCaptured && items.some(row=>row.cid === batchCaptured.cid)) request.captured = batchCaptured;
             const id = await withDestination(true,temporary,destination=>{
                 if (items.length > 50 && !confirm(word('batchConfirm',items.length))) return;
@@ -497,68 +498,14 @@ globalThis.BiliWorkbench = (() => {
     new BroadcastChannel('snag-folder-settings').onmessage = folderSettings;
     folderSettings().catch(()=>{});
 
-    const statesText = {queued:'mediaQueued',active:'sideDownloading',failed:'batchFailed',skipped:'batchSkipped',done:'downloaded',removed:'batchRemoved',
-        running:'batchRunning',paused:'batchPaused'};
     function qualityLabel(q) {
         return options.quality.find(([id])=>Number(id) === Number(q))?.[1] ||
             ({126:'Dolby Vision',125:'HDR',122:'SDR+',74:'720P60',16:'360P'})[q] || 'QN '+q;
-    }
-    function consoleCard(b,existing) {
-        const state = consoles.get(b.id) || {open:false,filter:'all'};
-        consoles.set(b.id,state);
-        const card = existing || el('article',null,'task-item batch-console');
-        const signature = JSON.stringify([b.state,b.limit,b.destination,b.rows,state.open,state.filter]);
-        const current = b.current && b.current.title+' · '+progressLabel(b.current);
-        if (card.dataset.detail === signature) {
-            const line = card.querySelector('.console-current');
-            line.textContent = current || ''; line.hidden = !current;
-            return card;
-        }
-        const scroll = card.querySelector('.console-rows')?.scrollTop || 0;
-        card.dataset.detail = signature; card.replaceChildren();
-        const command = (action,key) => mediaCommand('batchControl',{id:b.id,action,key}).catch(error=>say(error.message));
-        const count = name => b.rows.filter(r=>r.state === name).length;
-        const head = el('div',null,'console-head');
-        const stateLabel = b.state === 'done' && count('done') !== b.rows.length ? 'batchEnded' : statesText[b.state];
-        head.append(el('strong',b.title),badge(i18n[stateLabel]));
-        const progress = el('progress'); progress.max = b.rows.length;
-        progress.value = b.rows.length-count('queued')-count('active');
-        progress.setAttribute('aria-label',b.title);
-        const stats = word('batchStats',count('done'),count('queued'),count('failed'),count('skipped'));
-        card.append(head,progress,el('small',stats));
-        if (b.destination) {
-            const folder = SnagFolders.displayPath(b.destination.folder || i18n.folderBrowser,b.destination.path);
-            card.append(el('small',word('batchDestination',folder),'console-folder'));
-        }
-        const line = el('p',current,'console-current'); line.hidden = !current; card.append(line);
-        if (b.limit) card.append(el('p',word('batchLimited',b.limit),'limit-notice'));
-        const actions = el('div',null,'work-tools');
-        if (b.state !== 'done') actions.append(button(i18n[b.state === 'paused' ? 'batchResume' : 'batchPause'],()=>command(b.state === 'paused' ? 'resume' : 'pause')));
-        if (count('failed')) actions.append(button(i18n.batchRetryFailed,()=>command('retry')));
-        if (b.state !== 'done') actions.append(button(i18n.batchCancelRemaining,()=>command('cancel')));
-        else actions.append(button(i18n.batchClearRecord,()=>{ consoles.delete(b.id); command('clear'); }));
-        const toggle = button(i18n[state.open ? 'batchCollapse' : 'batchDetails'],()=>{ state.open = !state.open; consoleCard(b,card); });
-        toggle.setAttribute('aria-expanded',String(state.open)); actions.append(toggle); card.append(actions);
-        if (!state.open) return card;
-        const select = el('select'); select.setAttribute('aria-label',i18n.filter);
-        for (const key of ['all','active','failed','skipped','done']) select.add(new Option(key === 'all' ? i18n.sideAll : i18n[statesText[key]],key));
-        select.value = state.filter; select.onchange = () => { state.filter = select.value; consoleCard(b,card); };
-        const list = el('div',null,'console-rows');
-        for (const r of b.rows.filter(row=>state.filter === 'all' || row.state === state.filter)) {
-            const line = el('div',null,'console-row');
-            line.append(el('span',r.title),el('small',[i18n[statesText[r.state]],r.quality && qualityLabel(r.quality),r.codec,
-                r.audioCodec !== r.codec && r.audioCodec,r.size && bytes(r.size),r.error && (i18n[r.error] || r.error),r.code].filter(Boolean).join(' · ')));
-            if (r.state === 'queued') line.append(button(i18n.batchRemove,()=>command('remove',r.key)));
-            if (r.state === 'failed' || r.state === 'skipped') line.append(button(i18n.retryDownload,()=>command('retry',r.key)));
-            if (r.fileId != null) line.append(button(i18n.sideShowFile,()=>chrome.downloads.show(r.fileId)));
-            list.append(line);
-        }
-        card.append(select,list); list.scrollTop = scroll; return card;
     }
     function jobsChanged() {
         if (bench.hidden) return;
         const stamp = JSON.stringify([...states()]);
         if (stamp !== statusKey) { statusKey = stamp; renderRows(); }
     }
-    return {navigate,hint,publicData,playing,consoleCard,jobsChanged};
+    return {navigate,hint,publicData,playing,qualityLabel,jobsChanged};
 })();

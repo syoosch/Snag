@@ -149,9 +149,14 @@ test('图片主列表、折叠区、网页定位与响应式画廊',async t=>{
     }
     t.check('300、400、600 像素下长短标题、有无原图提示的照片及操作对齐，深浅主题、列表与全部均无横向溢出',true);
     await page.send('Page.navigate',{url:site.origin+'/small'});
-    await check(p,'!loading && $id("cards").children.length===0 && !$id("small-images").hidden && $id("empty").textContent===i18n.imageOnlySmall');
+    await check(p,'!loading && $id("cards").children.length===0 && !$id("small-images").hidden && !$id("empty").getClientRects().length');
     await act('$id("small-images").querySelector("summary").click()');await check(p,'$id("small-image-cards").children.length>0');
-    t.check('纯小图页面提示用户展开，仍可直接保存',true);
+    await input(p,'image-min','1280','change');
+    await check(p,'$id("small-images").hidden && !$id("empty").hidden && $id("empty").textContent===i18n.imageNoMatch');
+    await input(p,'image-min','0','change');
+    await act('selectFilter("video")');
+    await check(p,'!visible.length && !$id("empty").getClientRects().length');
+    t.check('只有小图时可直接展开，空分类不显示提示，主动筛选图片无匹配时显示反馈',true);
     const tab=await b.tabId('/small');
     await b.sw.eval('chrome.storage.sync.set({maxLength:8})');
     await check(b.sw,'G.maxLength===8');

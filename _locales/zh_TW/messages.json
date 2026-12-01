@@ -227,9 +227,6 @@
   "sideGone": {
     "message": "網頁上的這個內容已移除或隱藏。"
   },
-  "sideUnavailable": {
-    "message": "開啟一般網頁，即可在此選擇資源。"
-  },
   "sideAdvertisement": {
     "message": "廣告"
   },
@@ -244,9 +241,6 @@
   },
   "sideWaiting": {
     "message": "已選取。請播放這段媒體或等圖片載入，找到對應檔案後會自動顯示。"
-  },
-  "sideEmpty": {
-    "message": "還沒發現這類資源。播放幾秒後點「重新掃描」，或點「重新載入網頁」。"
   },
   "sidePaused": {
     "message": "擷取已暫停。"

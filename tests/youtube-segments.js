@@ -269,10 +269,12 @@ test('YouTube 高清分段、原声与清理',async t => {
     await intercept(panel,[origin+'/*'],u=>{inspected.push(u.pathname); return fromManifest(u);});
     await intercept(host,[origin+'/*'],u=>{fetched.push(u.pathname+u.search); return fromManifest(u);});
     const chooseCodec = codec => panel.eval('(()=>{const s='+field('.encoding')+';s.value=[...s.options].find(o=>o.value.endsWith(":"+'+JSON.stringify(codec)+')).value;s.dispatchEvent(new Event("change"));})()');
+    const duration = await page.eval('document.querySelector("video").duration');
+    const adaptive = descriptions.map(d=>({...d,contentLength:'32768'}));
     for (const type of ['hls','dash']) {
         const url = origin+(type==='hls'?'/master.m3u8':'/master.mpd');
         await page.eval('(()=>{const p=document.getElementById("movie_player"),r=p.getPlayerResponse();'+
-            'delete r.streamingData.hlsManifestUrl;delete r.streamingData.dashManifestUrl;r.streamingData.'+type+'ManifestUrl='+JSON.stringify(url)+
+            'delete r.streamingData.hlsManifestUrl;delete r.streamingData.dashManifestUrl;r.streamingData.adaptiveFormats='+JSON.stringify(adaptive)+';r.streamingData.'+type+'ManifestUrl='+JSON.stringify(url)+
             ';p.getPlayerResponse=()=>r;document.dispatchEvent(new Event("yt-navigate-finish"));})()');
         assert.ok(await until(()=>panel.eval('[...rows.values()].some(r=>!r.group.playerOnly&&choice(r.group).segments?.manifests?.[0]?.playlist==='+JSON.stringify(type)+')')));
         assert.ok(await until(()=>panel.eval('!'+field('.encoding-options')+'.hidden && [...'+field('.encoding')+'.options].some(o=>o.value.endsWith(":VP9"))')));
@@ -280,7 +282,9 @@ test('YouTube 高清分段、原声与清理',async t => {
         const codec = type==='hls' ? 'H.264' : 'VP9';
         await chooseCodec(codec);
         assert.equal(await panel.eval(field('.encoding-current')+'.textContent'),codec);
-        assert.ok(await panel.eval(field('.file-size')+'.textContent.includes(i18n("sideEstimatedSize","").trim()) && '+field('.file-size')+'.textContent!=="—"'));
+        const total = Math.round(duration*(type==='hls' ? 70000 : 54000+64000)/8);
+        assert.ok(await panel.eval(field('.file-size')+'.textContent===i18n("sideEstimatedSize",bytes('+total+')) && '+
+            field('.size-label')+'.textContent===i18n.sideCardSize'),'total for the selected '+type+' codec');
         assert.ok(await panel.eval(field('.quality-tier')+'.selectedOptions[0].text.includes('+field('.file-size')+'.textContent) && '+
             field('.quality-tier')+'.selectedOptions[0].text.includes("MP4")'));
         for (const [width,theme] of [[280,'dark'],[300,'light'],[320,'dark'],[430,'light']]) {
