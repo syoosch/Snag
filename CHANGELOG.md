@@ -1,5 +1,13 @@
 # 更新说明
 
+## Snag 1.1.15
+
+桌面版 Edge 和 Chrome 共用 `snag-1.1.15.zip`。[1.1.15 发布页](https://github.com/syoosch/Snag/releases/tag/v1.1.15) · [与 1.1.14 对比](https://github.com/syoosch/Snag/compare/v1.1.14...v1.1.15)
+
+- 图片批次卡片新增「整批取消」。可直接停止排队和下载中的图片，已保存的图片保留在原目录。
+- 删除历史记录或清空历史时，同步释放后台任务和下载暂存，并更新来源页的分集状态。正在下载的任务会继续运行。
+- 扩展现专注于 Chromium 版 Edge 和 Chrome，两者共用同一份安装包。
+
 ## Snag 1.1.14
 
 从上一个 GitHub 正式版 1.1.7 升级，也会获得下方 1.1.8 至 1.1.13 的改进。桌面版 Edge 和 Chrome 共用 `snag-1.1.14.zip`。[1.1.14 发布页](https://github.com/syoosch/Snag/releases/tag/v1.1.14) · [与 1.1.7 对比](https://github.com/syoosch/Snag/compare/v1.1.7...v1.1.14)

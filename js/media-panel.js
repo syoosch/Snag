@@ -1,6 +1,7 @@
 'use strict';
 
 let mediaJobs = [];
+const mediaRevisions = new Map();
 async function mediaCommand(op,params = {}) {
     const reply = await chrome.runtime.sendMessage({mediaTarget:'bridge',op,...params});
     if (!reply?.ok) throw new Error(i18n[reply?.error] || i18n.mediaUnavailable);
@@ -15,8 +16,13 @@ function receiveJobs(jobs) {
     scheduleRender();
     globalThis.BiliWorkbench?.jobsChanged();
 }
+function receiveMediaSnapshot(snapshot) {
+    if (!snapshot || snapshot.revision <= (mediaRevisions.get(snapshot.instance) || 0)) return;
+    mediaRevisions.set(snapshot.instance,snapshot.revision);
+    receiveJobs(snapshot.jobs);
+}
 chrome.runtime.onMessage.addListener(msg => {
-    if (msg.mediaTarget === 'sidebar') receiveJobs(msg.jobs);
+    if (msg.mediaTarget === 'sidebar') receiveMediaSnapshot(msg);
 });
 function mediaFile(track,group,page) {
     const record = downloadData(track);

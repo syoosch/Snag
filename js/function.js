@@ -59,8 +59,8 @@ function byteToSize(byte) {
 }
 
 /**
- * Firefox download API 无法下载 data URL
- * @param {String} url 
+ * 保存设置页导出的配置文件。
+ * @param {String} url
  * @param {String} fileName 文件名
  */
 function downloadDataURL(url, fileName) {
@@ -107,15 +107,12 @@ function setRequestHeaders(data = {}, callback = undefined) {
             if (tabs) {
                 rules.addRules[0].condition.tabIds = [tabs.id];
             } else {
-                // initiatorDomains 只支持 chrome 101+ firefox 113+
-                if (G.version < 101 || (G.isFirefox && G.version < 113)) {
+                // initiatorDomains 需要 Chromium 101 或更新版本。
+                if (G.version < 101) {
                     callback && callback();
                     return;
                 }
-                const domain = G.isFirefox
-                    ? new URL(chrome.runtime.getURL("")).hostname
-                    : chrome.runtime.id;
-                rules.addRules[0].condition.initiatorDomains = [domain];
+                rules.addRules[0].condition.initiatorDomains = [chrome.runtime.id];
             }
         }
         chrome.declarativeNetRequest.updateSessionRules(rules, function () {

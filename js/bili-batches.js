@@ -97,6 +97,12 @@ globalThis.BiliBatches = (() => {
         notify(true); wake();
         return id;
     }
+    function clearFinished(id) {
+        const b = batches.get(id);
+        if (b && (b.state !== 'done' || b.job)) return false;
+        batches.delete(id);
+        return true;
+    }
     function control({id,action,key}) {
         const b = batches.get(id);
         if (!b) return;
@@ -117,8 +123,8 @@ globalThis.BiliBatches = (() => {
             b.cancelled = true; b.limit = null; b.state = 'running';
             for (const r of b.rows) if (r.state === 'queued') r.state = 'removed';
             if (b.job?.state !== 'saving') b.controller?.abort();
-        } else if (action === 'clear' && b.state === 'done') batches.delete(id);
+        } else if (action === 'clear') clearFinished(id);
         finish(b); notify(true); wake();
     }
-    return {start,control,views,cooldown:cooling};
+    return {start,control,views,clearFinished,cooldown:cooling};
 })();

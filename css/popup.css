@@ -13,9 +13,6 @@ body {
   background: var(--background-color);
   margin: 0;
 }
-.fixFirefoxRight {
-  margin-right: 5px;
-}
 .panel {
   border-bottom: 1px solid var(--line);
 }

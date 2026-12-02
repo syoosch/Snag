@@ -53,7 +53,7 @@ python tools/package.py
 | 动态播放器、开放 Shadow DOM、无后缀分片、签名刷新、单档 HLS 卡片与透明遮罩 | `node tests/generic-streams.js`、`node tests/player-discovery.js` |
 | MP4 初始化段与 MPEG-TS 的视频编码识别 | `node tests/leaf-codecs.js` |
 | 多任务排队、分片并发与进度、HLS AES-128 解密、TS 重封装、取消与清理 | `node tests/stream-parts.js` |
-| 下载入口、跨网站进度、关闭侧栏后的图片队列和重启后的历史 | `node tests/download-center.js` |
+| 下载入口、跨网站进度、图片批次整批取消与历史清理 | `node tests/download-center.js`、`node tests/image-batch-cancel.js`、`node tests/download-history-cleanup.js` |
 | 来源帧的 Referrer 策略、离屏请求规则、音轨提取和本机保存 | `node tests/local-media.js`、`node tests/stream-save.js`、`node tests/media-cleanup.js` |
 
 运行全部浏览器测试可使用以下命令。测试使用本地媒体样本和独立的临时浏览器配置，默认无头运行。可以用 `CHROME` 环境变量指定 Edge 或 Chrome 可执行文件的位置。[测试驱动](tests/lib/harness.js) · [测试样本](tests/fixtures/) · [上游测试框架与部分媒体样本来源](https://github.com/xifangczy/cat-catch/tree/33b21ba98995d01602cd289f082754fa00ccf042/tests)
@@ -66,4 +66,4 @@ node --test --test-concurrency=1 "tests/*.js"
 
 反馈时写明浏览器、复现步骤、预期结果和实际结果。有公开的示例网页时可以附上页面链接。修复识别或下载问题时，可以参照现有测试，用小型本地样本重现。涉及画质或音轨的改动，可以直接核对最终保存的媒体文件。[问题反馈](https://github.com/syoosch/Snag/issues)
 
-变更库、固定联网地址或权限时，在[依赖与联网说明](lib/third-party-libraries.md)记录用途，并核对[依赖基线](tools/dependency-baseline.json)。两个浏览器清单共用项目版本号，发布记录见[更新说明](CHANGELOG.md)。仓库对 AI 开发助手的具体约定写在 [AGENTS.md](AGENTS.md)。
+变更库、固定联网地址或权限时，在[依赖与联网说明](lib/third-party-libraries.md)记录用途，并核对[依赖基线](tools/dependency-baseline.json)。Edge 和 Chrome 的安装包使用 [manifest.json](manifest.json) 中的版本号，发布记录见[更新说明](CHANGELOG.md)。仓库对 AI 开发助手的具体约定写在 [AGENTS.md](AGENTS.md)。

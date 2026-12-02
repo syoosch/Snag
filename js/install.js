@@ -13,7 +13,7 @@ if (guide) {
     actionLabel.dataset.copy = "welcomeClose";
     document.getElementById("agreement").hidden = true;
 }
-if (!chrome.sidePanel?.setPanelBehavior && !globalThis.browser?.sidebarAction?.open) {
+if (!chrome.sidePanel?.setPanelBehavior) {
     document.getElementById("save-step").dataset.copy = "welcomeSaveList";
     if (guide) document.getElementById("headline").dataset.copy = "welcomeGuide";
 }
@@ -45,11 +45,8 @@ language.addEventListener("change", changeLanguage);
 
 chrome.tabs.getCurrent(tab => {
     let openPanel;
-    if (!guide && tab) {
-        if (globalThis.browser?.sidebarAction?.open) openPanel = () => browser.sidebarAction.open();
-        else if (chrome.sidePanel?.open) openPanel = () => chrome.sidePanel.open({ windowId: tab.windowId });
-    }
-    if (openPanel) {
+    if (!guide && tab && chrome.sidePanel?.open) {
+        openPanel = () => chrome.sidePanel.open({ windowId: tab.windowId });
         actionLabel.dataset.copy = "welcomeStart";
         firstStep.dataset.copy = "welcomeChoosePage";
     }

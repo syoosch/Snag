@@ -48,10 +48,6 @@
     "js/sidebar.js": [
       "api.bilibili.com"
     ],
-    "manifest.firefox.json": [
-      "github.com",
-      "www.youtube.com"
-    ],
     "manifest.json": [
       "github.com",
       "www.youtube.com"
@@ -101,44 +97,6 @@
         "name": "__MSG_extensionName__",
         "shortName": "__MSG_extensionName__",
         "homepage": "https://github.com/syoosch/Snag"
-      }
-    },
-    "manifest.firefox.json": {
-      "permissions": [
-        "alarms",
-        "contextMenus",
-        "declarativeNetRequest",
-        "downloads",
-        "scripting",
-        "storage",
-        "tabs",
-        "webNavigation",
-        "webRequest"
-      ],
-      "optional_permissions": [
-        "clipboardRead"
-      ],
-      "host_permissions": [
-        "*://*/*",
-        "<all_urls>"
-      ],
-      "content_security_policy": {
-        "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'"
-      },
-      "contentScriptMatches": [
-        "http://*/*",
-        "https://*.bilibili.com/list/*",
-        "https://*.bilibili.com/medialist/play/*",
-        "https://*.bilibili.com/video/*",
-        "https://*.bilibili.com/watchlater/*",
-        "https://*/*",
-        "https://www.youtube.com/watch*"
-      ],
-      "identity": {
-        "name": "__MSG_extensionName__",
-        "shortName": "__MSG_extensionName__",
-        "homepage": "https://github.com/syoosch/Snag",
-        "geckoId": "snag@extensions.local"
       }
     }
   }

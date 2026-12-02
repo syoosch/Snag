@@ -1,8 +1,6 @@
 (function () {
     console.log("recorder.js Start");
     if (document.getElementById("snagRecorder")) { return; }
-    const isFirefox = navigator.userAgent.toLowerCase().includes('firefox');
-
 
     const Snag = document.createElement("div");
     Snag.setAttribute("id", "snagRecorder");
@@ -152,22 +150,6 @@
     });
     // #endregion 获取视频列表
 
-    // 获取兼容的 captureStream 方法
-    let isMozCaptureStream = false;
-    function getCaptureStreamMethod(element) {
-        if (element.captureStream) {
-            return element.captureStream.bind(element);
-        }
-        if (element.mozCaptureStream) {
-            isMozCaptureStream = true;
-            return element.mozCaptureStream.bind(element);
-        }
-        if (element.webkitCaptureStream) {
-            return element.webkitCaptureStream.bind(element);
-        }
-        return null;
-    }
-
     // 每1小时 保存一次
     let autoSave1Timer = null;
 
@@ -182,18 +164,12 @@
             let stream = null;
             try {
                 const frameRate = +Snag.querySelector("#frameRate").value;
-                const captureStream = getCaptureStreamMethod(videoList[index]);
+                const element = videoList[index];
+                const captureStream = element.captureStream || element.webkitCaptureStream;
                 if (!captureStream) {
                     throw new Error(i18n("recordingNotSupported", "不支持录制"));
                 }
-                stream = frameRate ? captureStream(frameRate) : captureStream();
-
-                // Firefox 的 captureStream 录制时没有声音，这里使用 Web Audio API 绕过修补问题
-                if (isMozCaptureStream) {
-                    const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
-                    const source = audioCtx.createMediaStreamSource(stream);
-                    source.connect(audioCtx.destination);
-                }
+                stream = frameRate ? captureStream.call(element,frameRate) : captureStream.call(element);
             } catch (e) {
                 console.log(e);
                 $tips.innerHTML = i18n("recordingNotSupported", "不支持录制");

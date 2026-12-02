@@ -29,16 +29,17 @@
 #downloads-message {margin-inline:11px}
 .download-entry {border-bottom:1px solid var(--line)}
 .download-entry:last-child {border-bottom:0}
-.download-entry > summary {display:grid;width:100%;grid-template-columns:minmax(0,1fr) 16px;align-items:center;gap:3px 7px;padding:9px 3px;list-style:none;color:var(--text)}
-.download-entry > summary::-webkit-details-marker {display:none}
-.download-entry > summary > strong,.download-child > strong {font-weight:600;overflow-wrap:anywhere}
-.download-entry > summary::after {content:"";grid-area:1/2;width:7px;height:7px;justify-self:center;transform:rotate(45deg);border-block-end:1.5px solid var(--muted);border-inline-end:1.5px solid var(--muted)}
-.download-entry[open] > summary::after {transform:rotate(225deg)}
+.image-batch-entry {display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:start}
+.image-batch-entry > .download-actions {margin:5px 0 0 4px}
+#downloads-panel summary {display:grid;width:100%;grid-template-columns:minmax(0,1fr) 16px;align-items:center;gap:3px 7px;padding:9px 3px;list-style:none;color:var(--text)}
+#downloads-panel summary::-webkit-details-marker {display:none}
+#downloads-panel summary > strong,.download-child > strong {font-weight:600;overflow-wrap:anywhere}
+#downloads-panel summary::after {content:"";grid-area:1/2;width:7px;height:7px;justify-self:center;transform:rotate(45deg);border-block-end:1.5px solid var(--muted);border-inline-end:1.5px solid var(--muted)}
+#downloads-panel details[open] > summary::after {transform:rotate(225deg)}
 .download-entry small {display:block;color:var(--muted);font-size:var(--type-caption);line-height:1.5;overflow-wrap:anywhere}
 .download-entry progress {grid-column:1/-1;width:100%;height:4px;appearance:none;display:block;border:0;border-radius:4px;overflow:hidden;background:var(--hover)}
 .download-entry progress::-webkit-progress-bar {background:var(--hover)}
 .download-entry progress::-webkit-progress-value {background:var(--accent)}
-.download-entry progress::-moz-progress-bar {background:var(--accent)}
 .download-detail {padding:0 3px 9px;display:grid;gap:4px}
 .download-detail select {justify-self:start;max-width:100%}
 .download-actions {display:flex;flex-wrap:wrap;gap:2px}

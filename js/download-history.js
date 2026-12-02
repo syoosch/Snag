@@ -7,6 +7,7 @@ const SnagDownloadHistory = (() => {
     const privateContext = !!chrome.extension?.inIncognitoContext;
     const terminal = state => ['done','failed','cancelled','interrupted','handedOff'].includes(state);
     const entries = new Map(), pending = new Set(), checkpoints = new Map();
+    const revisions = new Map();
     const live = new Set(), savingUrls = new Set(), savingIds = new Set();
     const nativeId = id => 'browser-' + id;
     let db, notifyTimer;
@@ -125,7 +126,13 @@ const SnagDownloadHistory = (() => {
         put(row,changed);
         return true;
     }
-    function ingest(jobs,recovering = false) {
+    function ingest(snapshot,recovering = false) {
+        // A queued progress message can arrive after the host acknowledged a clear.
+        if (snapshot) {
+            if (snapshot.revision <= (revisions.get(snapshot.instance) || 0)) return;
+            revisions.set(snapshot.instance,snapshot.revision);
+        }
+        const jobs = snapshot?.jobs || [];
         const ids = new Set(), imageCounts = new Map();
         let changed = false;
         for (const job of jobs) {
@@ -185,8 +192,11 @@ const SnagDownloadHistory = (() => {
         await load();
         const native = [...entries.values()].filter(r => r.kind === 'browser' && !terminal(r.state));
         await Promise.all(native.map(refreshNative));
-        const hostJobs = await chrome.runtime.sendMessage({mediaTarget:'host',op:'list'}).catch(() => null);
-        ingest(hostJobs?.value || [],true);
+        const hostJobs = await chrome.runtime.sendMessage({mediaTarget:'host',op:'historySnapshot'}).catch(() => null);
+        ingest(hostJobs?.value,true);
+        // Finish removing any placeholders created by older versions that still have a live host.
+        const cleared = [...entries.values()].filter(row => row.cleared);
+        if (cleared.length) await releaseRecords(cleared);
         await flush();
     }
     let chain = initialize().catch(console.warn);
@@ -249,7 +259,7 @@ const SnagDownloadHistory = (() => {
             group.rows.sort((a,b) => a.imageIndex - b.imageIndex);
             if (group.rows.some(row => !terminal(row.state))) {group.state = 'running'; delete group.endedAt;}
             else if (group.rows.some(row => ['failed','interrupted'].includes(row.state))) group.state = 'failed';
-            else if (group.rows.every(row => row.state === 'cancelled')) group.state = 'cancelled';
+            else if (group.rows.some(row => row.state === 'cancelled')) group.state = 'cancelled';
             else group.state = 'done';
         }
         return list.sort((a,b) => (b.endedAt || b.startedAt) - (a.endedAt || a.startedAt));
@@ -266,25 +276,36 @@ const SnagDownloadHistory = (() => {
         if (latest) active.push({...latest,rows:undefined});
         return active;
     }
-    async function clear(id,isPrivate) {
-        const rows = [...entries.values()].filter(r => !r.cleared && r.private === isPrivate);
-        const activeGroups = new Set(rows.filter(r => !terminal(r.state)).map(r => r.imageBatch));
-        const groups = new Set();
-        for (const row of rows) {
-            if (!terminal(row.state) || row.imageBatch && activeGroups.has(row.imageBatch) || id && id !== (row.imageBatch || row.id)) continue;
-            if (row.imageBatch) groups.add(row.imageBatch);
-            if (live.has(row.id)) put({id:row.id,private:row.private,cleared:true},true);
+    async function releaseRecords(records) {
+        const targets = records.filter(row => row.kind !== 'browser' && row.kind !== 'manual').map(row =>
+            row.kind === 'images' ? {id:row.id,imageIds:row.rows.map(r => r.id)} : {id:row.id});
+        let retained = new Set();
+        let success = true;
+        if (targets.length) {
+            const result = await MediaHost.releaseHistory(targets);
+            ingest(result.snapshot);
+            retained = new Set(result.retained);
+            success = !result.failed;
+        }
+        for (const row of records) {
+            if (retained.has(row.id)) continue;
+            if (row.kind === 'images') for (const item of row.rows) drop(item.id);
             else drop(row.id);
         }
-        for (const group of groups) await ImageBatchRetries.forget(group);
-        notify(); return true;
+        return success;
+    }
+    async function clear(id,isPrivate) {
+        const rows = [...entries.values()].filter(r => !r.cleared && r.private === isPrivate);
+        const records = groupImages(rows).filter(r => terminal(r.state) && (!id || id === r.id));
+        const success = await releaseRecords(records);
+        notify(); return success;
     }
     chrome.runtime.onMessage.addListener((msg,sender,reply) => {
         if (sender.id !== chrome.runtime.id) return;
         const url = sender.url?.split(/[?#]/)[0];
         if (url === host && msg.mediaTarget === 'sidebar' && Array.isArray(msg.jobs)) {
             // Keep the event alive until the transition reaches the journal.
-            run(() => ingest(msg.jobs)).then(() => reply(true),() => reply(false));
+            run(() => ingest(msg)).then(() => reply(true),() => reply(false));
             return true;
         }
         if (url !== panel || !['list','clear','associate','record'].includes(msg.downloadHistory)) return;

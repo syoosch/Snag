@@ -27,7 +27,7 @@ const packages = Object.fromEntries(rootFiles.filter(file =>
     /^(?:package(?:-lock)?\.json|npm-shrinkwrap\.json|yarn\.lock|pnpm-lock\.yaml|bun\.lockb?)$/.test(file)
 ).map(file => [file, digest(file)]));
 
-const manifests = ['manifest.json', 'manifest.firefox.json'];
+const manifestFile = 'manifest.json';
 const errors = [];
 const translations = JSON.parse(text('_locales/en/messages.json'));
 for (const file of filesIn('_locales').filter(name => name.endsWith('/messages.json'))) {
@@ -44,7 +44,7 @@ function checkFile(from, reference) {
     if (!fs.existsSync(path.join(root,file))) errors.push(from + ' -> ' + reference);
 }
 const packagedText = [
-    ...rootFiles.filter(file => /\.(?:html|[cm]?js|css)$/i.test(file)), ...manifests,
+    ...rootFiles.filter(file => /\.(?:html|[cm]?js|css)$/i.test(file)), manifestFile,
     ...['js', 'catch-script', 'css', 'img', '_locales'].flatMap(filesIn).filter(file => /\.(?:[cm]?js|json|html|css|svg)$/i.test(file))
 ];
 const hostReferences = {};
@@ -84,35 +84,26 @@ for (const file of packagedText.sort()) {
     }
 }
 
-const browserAccess = {};
-const releaseVersion = JSON.parse(text('manifest.json')).version;
-for (const file of manifests) {
-    const manifest = JSON.parse(text(file));
-    if (manifest.version !== releaseVersion) {
-        errors.push(file + ' -> version');
-    }
-    const icons = [manifest.action?.default_icon, manifest.sidebar_action?.default_icon, manifest.icons]
-        .flatMap(value => typeof value === 'string' ? [value] : Object.values(value || {}));
-    for (const reference of [manifest.background?.service_worker, ...(manifest.background?.scripts || []),
-        manifest.action?.default_popup, manifest.options_ui?.page, manifest.side_panel?.default_path, manifest.sidebar_action?.default_panel,
-        ...icons, ...manifest.content_scripts.flatMap(entry => [...(entry.js || []), ...(entry.css || [])])]) {
-        checkFile(file,reference);
-    }
-    for (const match of text(file).matchAll(/__MSG_(\w+?)__/g)) {
-        if (!translations[match[1]]?.message) errors.push(file + ' -> ' + match[1]);
-    }
-    const access = {};
-    for (const key of ['permissions', 'optional_permissions', 'host_permissions', 'optional_host_permissions']) {
-        if (manifest[key]) access[key] = [...manifest[key]].sort();
-    }
-    for (const key of ['content_security_policy', 'externally_connectable', 'update_url']) {
-        if (manifest[key]) access[key] = manifest[key];
-    }
-    access.contentScriptMatches = [...new Set((manifest.content_scripts || []).flatMap(entry => entry.matches))].sort();
-    access.identity = {name:manifest.name, shortName:manifest.short_name, homepage:manifest.homepage_url};
-    if (manifest.browser_specific_settings?.gecko?.id) access.identity.geckoId = manifest.browser_specific_settings.gecko.id;
-    browserAccess[file] = access;
+const manifest = JSON.parse(text(manifestFile));
+const icons = [manifest.action?.default_icon, manifest.icons]
+    .flatMap(value => typeof value === 'string' ? [value] : Object.values(value || {}));
+for (const reference of [manifest.background.service_worker, manifest.action?.default_popup, manifest.options_ui?.page,
+    manifest.side_panel?.default_path, ...icons, ...manifest.content_scripts.flatMap(entry => [...(entry.js || []), ...(entry.css || [])])]) {
+    checkFile(manifestFile,reference);
 }
+for (const match of text(manifestFile).matchAll(/__MSG_(\w+?)__/g)) {
+    if (!translations[match[1]]?.message) errors.push(manifestFile + ' -> ' + match[1]);
+}
+const access = {};
+for (const key of ['permissions', 'optional_permissions', 'host_permissions', 'optional_host_permissions']) {
+    if (manifest[key]) access[key] = [...manifest[key]].sort();
+}
+for (const key of ['content_security_policy', 'externally_connectable', 'update_url']) {
+    if (manifest[key]) access[key] = manifest[key];
+}
+access.contentScriptMatches = [...new Set(manifest.content_scripts.flatMap(entry => entry.matches))].sort();
+access.identity = {name:manifest.name, shortName:manifest.short_name, homepage:manifest.homepage_url};
+const browserAccess = {[manifestFile]:access};
 
 for (const error of errors) console.error('扩展检查未通过：' + error);
 if (errors.length) process.exitCode = 1;

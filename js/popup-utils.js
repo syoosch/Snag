@@ -68,8 +68,7 @@ async function saveCapturedFile(data, { editCommand, notify, useParser = false,f
             if (args == null) return {};
         }
         const url = protocol + encode(args);
-        if (G.isFirefox) location.href = url;
-        else await chrome.tabs.update({ url });
+        await chrome.tabs.update({ url });
         return { handedOff: true };
     }
     if (isM3U8(data) && (G.m3u8AutoDown || useParser)) {

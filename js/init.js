@@ -193,10 +193,7 @@ G.LocalVar = {
     M3u8HideDownloadedSegments: true, // m3u8下载完成后隐藏已下载的切片
 };
 
-// 102版本以上 非Firefox 开启更多功能
-G.isFirefox = navigator.userAgent.includes('Firefox') && (typeof browser !== 'undefined' && !!browser.runtime?.getBrowserInfo);
-G.version = navigator.userAgent.match(/(Chrome|Firefox)\/([\d]+)/);
-G.version = G.version && G.version[2] ? parseInt(G.version[2]) : 93;
+G.version = Number(navigator.userAgent.match(/Chrome\/(\d+)/)?.[1] || 93);
 
 // 脚本列表
 G.scriptList = new Map();

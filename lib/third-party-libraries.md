@@ -21,7 +21,7 @@
 | 浏览器账号同步 | 许多设置使用浏览器的同步存储。是否跨设备同步取决于浏览器及账号设置。抓取记录写入会话或本机存储。 | 进入同步存储的设置包括用户填写的 aria2 令牌、MQTT 密码和自定义请求标头。 |
 | 外部播放器、下载程序、分享、文档 | 启用配置或点相应入口才调用，例如 N_m3u8DL、自定义播放器、系统分享、GitHub 和使用文档。 | 外部程序或自定义网址按配置取得链接及模板里选的字段。自定义地址与样式还能引入自己的网络连接。 |
 
-对应实现见[默认开关与服务地址](../js/init.js)、[侧栏查询](../js/sidebar.js)、[本机流式保存](../js/local-stream.js)、[网络捕获与转发](../js/background.js)、[下载及分享选项](../js/popup-utils.js)和[设置存储](../js/options.js)。浏览器授予读取普通网页请求的权限，具体范围见 [Edge / Chrome 清单](../manifest.json)和 [Firefox 清单](../manifest.firefox.json)。
+对应实现见[默认开关与服务地址](../js/init.js)、[侧栏查询](../js/sidebar.js)、[本机流式保存](../js/local-stream.js)、[网络捕获与转发](../js/background.js)、[下载及分享选项](../js/popup-utils.js)和[设置存储](../js/options.js)。浏览器授予读取普通网页请求的权限，具体范围见 [Edge / Chrome 清单](../manifest.json)。
 
 ## 仓库里的旧名称
 

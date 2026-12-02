@@ -253,10 +253,6 @@ class FilePreview {
                     alert(i18n.M3U8DLparameterLong);
                     return;
                 }
-                if (G.isFirefox) {
-                    window.location.href = url;
-                    return;
-                }
                 chrome.tabs.update({ url: url });
                 return;
             }
@@ -331,11 +327,7 @@ class FilePreview {
      */
     invoke(data) {
         const url = templates(G.invokeText, data);
-        if (G.isFirefox) {
-            window.location.href = url;
-        } else {
-            chrome.tabs.update({ url: url });
-        }
+        chrome.tabs.update({ url: url });
     }
     /**
      * 发送到远程或本地地址
@@ -1110,7 +1102,7 @@ class FilePreview {
 
     // 版本检测
     checkVersion() {
-        if (G.version < 102 || (G.isFirefox && G.version < 128)) {
+        if (G.version < 102) {
             document.querySelectorAll("[type='script']").forEach(script => script.style.display = 'none');
         }
     }

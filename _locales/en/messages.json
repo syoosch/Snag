@@ -8,6 +8,7 @@
   "downloadPanelUnavailable": {"message":"Couldn’t read the download list."},
   "downloadPanelSaved": {"message":"Download complete"},
   "downloadPanelCancelled": {"message":"Cancelled"},
+  "downloadPanelCancelBatch": {"message":"Cancel batch"},
   "downloadPanelHandedOff": {"message":"Sent to external downloader"},
   "downloadPanelSource": {"message":"Open source page"},
   "downloadPanelImageCount": {"message":"$done$/$total$ images saved","placeholders":{"done":{"content":"$1"},"total":{"content":"$2"}}},

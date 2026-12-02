@@ -300,17 +300,7 @@ function init() {
             });
         }
     } else {
-        /*
-        * firefox 不允许直接下载跨域blob内容 由content-script获取blob内容发回页面
-        */
-        if (_m3u8Url.startsWith("blob:") && G.isFirefox) {
-            chrome.tabs.sendMessage(tabId, { Message: "getM3u8Text", url: _m3u8Url }, function (result) {
-                const blobUrl = URL.createObjectURL(new Blob([new TextEncoder("utf-8").encode(result)]));
-                hls.loadSource(blobUrl);
-            });
-        } else {
-            hls.loadSource(_m3u8Url);
-        }
+        hls.loadSource(_m3u8Url);
     }
 
     G.saveAs && $("#saveAs").prop("checked", true);
@@ -692,10 +682,7 @@ function parseTs(data) {
                 data.fragments[i].url = arg[0] + (tsAddArg ? "?" + tsAddArg : "");
             }
         }
-        /* 
-        * 查看是否加密 下载key
-        * firefox CSP政策不允许在script-src 使用blob 不能直接调用hls.js下载好的密钥
-        */
+        // 获取加密分片所需的密钥。
         if (data.fragments[i].encrypted && data.fragments[i].decryptdata) {
             isEncrypted = true;
             // 填入key内容
@@ -943,10 +930,6 @@ $("#downText").click(function () {
     _fragments.forEach(function (item) {
         text += item.url + "\n";
     });
-    if (G.isFirefox) {
-        downloadDataURL(text, filename);
-        return;
-    }
     chrome.downloads.download({
         url: text,
         filename: filename
@@ -1930,9 +1913,8 @@ function mergeTsNew(down) {
         /**
          * 大于1.8G 不使用ffmpeg直接下载
          * chrome每个进程限制2G内存 处理2G视频可能导致超过限制。1.8G是安全值。
-         * firefox 不受影响
          */
-        if (!G.isFirefox && fileBlob.size > G.chromeLimitSize) {
+        if (fileBlob.size > G.chromeLimitSize) {
             $progress.html(i18n("fileTooLarge", ["2G"]));
             apiDownload(fileBlob, fileName, ext);
             down.destroy();
@@ -1956,7 +1938,7 @@ function mergeTsNew(down) {
         const data = {
             Message: "snagFFmpeg",
             action: action,
-            files: [{ data: G.isFirefox ? fileBlob : URL.createObjectURL(fileBlob), name: `memory${new Date().getTime()}.${ext}` }],
+            files: [{ data: URL.createObjectURL(fileBlob), name: `memory${new Date().getTime()}.${ext}` }],
             title: fileName,
             output: fileName,
             name: "memory" + new Date().getTime() + "." + ext,

@@ -181,8 +181,9 @@
     }
     function item(job) {
         let entry = entries.get(job.id);
+        const imageBatch = job.kind === 'images';
         if (!entry) {
-            entry = el('details',null,'download-entry');
+            entry = el('details',null,imageBatch ? '' : 'download-entry');
             const summary = el('summary');
             summary.append(el('strong'),el('small'),el('progress'));
             const detail = el('div',null,'download-detail');
@@ -198,9 +199,14 @@
             detail.append(el('div',null,'download-children'));
             entry.append(summary,detail);
             entry.ontoggle = () => renderDetails(entry);
+            if (imageBatch) {
+                const card = el('div',null,'download-entry image-batch-entry');
+                card.append(entry,el('div',null,'download-actions'));
+            }
             entries.set(job.id,entry);
         }
-        entry.job = job; entry.dataset.id = job.id; entry.dataset.kind = job.kind; entry.dataset.state = job.state;
+        const card = imageBatch ? entry.parentElement : entry;
+        entry.job = job; card.dataset.id = job.id; card.dataset.kind = job.kind; card.dataset.state = job.state;
         const summary = entry.firstElementChild;
         text(summary.children[0],displayName(job));
         text(summary.children[1],[job.site,job.rows ? groupSummary(job) : rowStatus(job)].filter(Boolean).join(' · '));
@@ -212,7 +218,10 @@
             bar.setAttribute('aria-label',displayName(job));
         }
         renderDetails(entry);
-        return entry;
+        if (imageBatch) renderActions(card.lastElementChild,busy(job) ? [
+            action('cancel-batch',i18n.downloadPanelCancelBatch,()=>mediaCommand('imageBatchCancel',{id:job.id}))
+        ] : []);
+        return card;
     }
     const locale = chrome.i18n.getUILanguage();
     const dateFormat = new Intl.DateTimeFormat(locale,{year:'numeric',month:'short',day:'numeric'});

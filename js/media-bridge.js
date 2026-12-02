@@ -5,7 +5,7 @@ function isMediaRuleId(id) { return id >= mediaRuleBase && id < mediaRuleBase + 
 
 // Privileged browser calls live here. The offscreen document owns OPFS, workers
 // and blob URLs; opening or closing a sidebar never takes ownership of a file.
-(() => {
+const MediaHost = (() => {
     const hostUrl = chrome.runtime.getURL('media-host.html');
     const panelUrl = chrome.runtime.getURL('sidebar.html');
     const toolUrl = chrome.runtime.getURL('media-tool.html');
@@ -74,7 +74,6 @@ function isMediaRuleId(id) { return id >= mediaRuleBase && id < mediaRuleBase + 
     }
 
     async function hasHost() {
-        if (typeof document !== 'undefined') return !!document.getElementById('snag-media-host');
         if (chrome.runtime.getContexts) return !!(await chrome.runtime.getContexts({contextTypes:['OFFSCREEN_DOCUMENT'],documentUrls:[hostUrl]})).length;
         return (await self.clients.matchAll({includeUncontrolled:true})).some(client => client.url === hostUrl);
     }
@@ -82,13 +81,7 @@ function isMediaRuleId(id) { return id >= mediaRuleBase && id < mediaRuleBase + 
         if (creating) return creating;
         creating = (async () => {
             if (!await hasHost()) {
-                if (typeof document !== 'undefined') {
-                    const frame = document.createElement('iframe');
-                    frame.hidden = true; frame.id = 'snag-media-host'; frame.src = hostUrl;
-                    document.documentElement.append(frame);
-                } else {
-                    await chrome.offscreen.createDocument({url:'media-host.html',reasons:['BLOBS'],justification:'Save and combine selected media locally while the sidebar is closed.'});
-                }
+                await chrome.offscreen.createDocument({url:'media-host.html',reasons:['BLOBS'],justification:'Save and combine selected media locally while the sidebar is closed.'});
             }
             for (let i = 0; i < 80; i++) {
                 if ((await send({op:'ping'}).catch(() => null))?.ok) return;
@@ -159,8 +152,8 @@ function isMediaRuleId(id) { return id >= mediaRuleBase && id < mediaRuleBase + 
         }
         if (page === toolUrl && m.op === 'warm') { await ensureHost(); return; }
         if (page !== panelUrl) throw new Error('mediaUnavailable');
-        if (!['start','list','cancel','retry','retryFolder','clear','catalog','batchStart','batchControl','imagePreview',
-            'imageBatchStart','imageBatchFolder','imageBatchRetry'].includes(m.op)) throw new Error('mediaUnavailable');
+        if (!['start','list','historySnapshot','cancel','retry','retryFolder','clear','catalog','batchStart','batchControl','imagePreview',
+            'imageBatchStart','imageBatchFolder','imageBatchRetry','imageBatchCancel'].includes(m.op)) throw new Error('mediaUnavailable');
         if (m.op === 'imageBatchStart') {
             const {items,tabId} = m.request;
             // Only inferred originals need the size/type/URL checks used by sidebarPageFiles.
@@ -170,7 +163,7 @@ function isMediaRuleId(id) { return id >= mediaRuleBase && id < mediaRuleBase + 
             for (const {file} of items) if (file.imageVersions) file.imageVersions = file.imageVersions.filter(candidate =>
                 !candidate.upgrade || !!sidebarPageFile({url:candidate.url,kind:'image'},tabId,true));
         }
-        if (m.op === 'list' && !await hasHost() && !creating) return [];
+        if (['list','historySnapshot'].includes(m.op) && !await hasHost() && !creating) return m.op === 'list' ? [] : null;
         await ensureHost();
         const command = {op:m.op,id:m.id};
         if (['start','retry','catalog','batchStart','imagePreview','imageBatchStart'].includes(m.op)) command.request = m.request;
@@ -232,4 +225,12 @@ function isMediaRuleId(id) { return id >= mediaRuleBase && id < mediaRuleBase + 
     chrome.runtime.onStartup.addListener(() => sweep().catch(console.warn));
     chrome.runtime.onInstalled.addListener(() => sweep().catch(console.warn));
     sweep().catch(console.warn);
+    return {
+        async releaseHistory(records) {
+            await ensureHost();
+            const reply = await send({op:'releaseHistory',records});
+            if (!reply?.ok) throw new Error(reply?.error || 'mediaUnavailable');
+            return reply.value;
+        }
+    };
 })();

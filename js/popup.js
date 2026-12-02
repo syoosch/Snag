@@ -330,10 +330,6 @@ function AddMedia(data, currentTab = true) {
       confirm.find("#confirm").click(function () {
         const url = confirm.find("textarea").val();
         confirm.remove();
-        if (G.isFirefox) {
-          window.location.href = url;
-          return false;
-        }
         chrome.tabs.update({ url: url });
         return false;
       });
@@ -344,10 +340,6 @@ function AddMedia(data, currentTab = true) {
       return false;
     }
 
-    if (G.isFirefox) {
-      window.location.href = url;
-      return false;
-    }
     chrome.tabs.update({ url: url });
     return false;
   });
@@ -360,10 +352,6 @@ function AddMedia(data, currentTab = true) {
       return false;
     }
     let url = templates(G.Player, data);
-    if (G.isFirefox) {
-      window.location.href = url;
-      return false;
-    }
     chrome.tabs.update({ url: url });
     return false;
   });
@@ -737,14 +725,6 @@ $("[type='script']").click(function () {
 if (G.version >= 102) {
   $("[type='script']").show();
 }
-// Firefox 关闭一些功能 修复右边滚动条遮挡
-if (G.isFirefox) {
-  $("body").addClass("fixFirefoxRight");
-  $(".firefoxHide").each(function () { $(this).hide(); });
-  if (G.version < 128) {
-    $(".firefoxHideScript").each(function () { $(this).hide(); });
-  }
-}
 // 跳转页面
 $("[go]").click(function () {
   let url = this.getAttribute("go");
@@ -862,12 +842,11 @@ const interval = setInterval(async function () {
   }
 
   // 获取页面DOM
-  if (chrome.sidePanel.open || globalThis.browser?.sidebarAction) {
+  if (chrome.sidePanel.open) {
     chrome.tabs.get(G.tabId, tab => {
       if (chrome.runtime.lastError || !tab) return;
       $("#openSidebar").show().on("click", () => {
-        if (G.isFirefox) browser.sidebarAction.open();
-        else chrome.sidePanel.open({ windowId:tab.windowId });
+        chrome.sidePanel.open({ windowId:tab.windowId });
       });
     });
   }
@@ -1160,7 +1139,7 @@ function mergeDownButtonCheck(data) {
 }
 function mergeDownButton() {
   const [checkedData, maxSize] = getCheckedData();
-  if (checkedData.length != 2 || (!G.isFirefox && maxSize > G.chromeLimitSize)) {
+  if (checkedData.length != 2 || maxSize > G.chromeLimitSize) {
     // $mergeDown.hide();
     $mergeDown.attr('disabled', true);
     return;

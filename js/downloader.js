@@ -146,12 +146,12 @@ function start() {
         const files = down.fragments.map(file => {
             const blob = ArrayBufferToBlob(down.buffer[file.index],{type:file.contentType});
             return {index:file.index,type:file.trackKind || (file.index ? "audio" : "video"),name:getUrlFileName(file.url),
-                data:G.isFirefox ? blob : URL.createObjectURL(blob)};
+                data:URL.createObjectURL(blob)};
         });
         chrome.runtime.sendMessage({Message:"snagFFmpeg",action:"merge",taskId:crypto.randomUUID(),
             tabId:_tabId,quantity:files.length,files,title}).then(reply => {
             if (reply !== "ok") { mergeStatus(i18n.mediaBadFile); retryMerge.hidden = false; }
-        }).finally(() => { for (const f of files) if (typeof f.data === "string") URL.revokeObjectURL(f.data); });
+        }).finally(() => { for (const f of files) URL.revokeObjectURL(f.data); });
         receiptTimer = setTimeout(() => {
             if (receipts.size === down.total) return;
             mergeStatus(i18n.mergeUnconfirmed);
@@ -541,11 +541,11 @@ function sendFile(action, data, fragment) {
         return;
     }
 
-    const address = G.isFirefox ? data : URL.createObjectURL(data);
+    const address = URL.createObjectURL(data);
     const payload = {Message:"snagFFmpeg",action,tabId:_tabId,title:stringModify(fragment.title),
         files:[{data:address,name:getUrlFileName(fragment.url),index:fragment.index}]};
     if (action === "merge") Object.assign(payload,{taskId:_taskId,quantity:_data.length});
     chrome.runtime.sendMessage(payload).then(result => {
         if (result !== "ok") $("#downfile h1").text(i18n.mediaBadFile);
-    }).finally(() => { if (typeof address === "string" && action !== "addFile") URL.revokeObjectURL(address); });
+    }).finally(() => { if (action !== "addFile") URL.revokeObjectURL(address); });
 }

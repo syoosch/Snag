@@ -8,6 +8,8 @@ const acceptedImageBatches = new Set();
 const retryable = new Set(['mediaSourceFailed','mediaSaveFailed','mediaFolderAccess','mediaBadFile','mediaSegmentIncomplete','mediaSegmentUnavailable','mediaSegmentQuality']);
 const jobName = /^job-[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/;
 let root, recentTimer;
+const hostInstance = crypto.randomUUID();
+let snapshotNumber = 0;
 const wait = ms => new Promise(resolve => setTimeout(resolve,ms));
 function sourceError(reason,status,retryAfter) {
     return Object.assign(new Error('mediaSourceFailed'),{sourceFailure:{reason,status},retryAfter});
@@ -56,13 +58,16 @@ async function remove(dir,name,recursive = false) {
         }
     }
 }
-async function discard(job) {
+async function discard(job,requireRemoval = false) {
     for (const file of job.request?.files || []) {
         if (file.recording) bridge('recordingRelease',{source:file.recording}).catch(() => {});
     }
     if (job.directory) {
         try { await remove(root,job.id,true); }
-        catch { garbage.get(root).add(job.id); }
+        catch (error) {
+            if (requireRemoval) throw error;
+            garbage.get(root).add(job.id);
+        }
         job.directory = null;
     }
     job.ready = []; job.counts = []; job.partCounts = []; job.totalParts = 0;
@@ -80,18 +85,27 @@ function view(job) {
         imageBatch:job.imageBatch,batchTitle:job.batchTitle,retryStored:job.retryStored,
         bytes:job.counts.reduce((a,b) => a+b,0)};
 }
+function jobViews() {
+    return [...jobs.values()].map(view).concat(BiliBatches.views());
+}
+function historySnapshot() {
+    return {instance:hostInstance,revision:++snapshotNumber,jobs:jobViews()};
+}
+function publishJobs() {
+    clearTimeout(recentTimer);
+    recentTimer = null;
+    const snapshot = historySnapshot();
+    chrome.runtime.sendMessage({mediaTarget:'sidebar',...snapshot}).catch(() => {});
+    return snapshot;
+}
 function notify(immediate = false) {
-    const publish = () => {
-        recentTimer = null;
-        chrome.runtime.sendMessage({mediaTarget:'sidebar',jobs:[...jobs.values()].map(view).concat(BiliBatches.views())}).catch(() => {});
-    };
-    if (immediate) { clearTimeout(recentTimer); publish(); }
-    else if (!recentTimer) recentTimer = setTimeout(publish,200);
+    if (immediate) publishJobs();
+    else if (!recentTimer) recentTimer = setTimeout(publishJobs,200);
 }
 async function reap() {
     const now = Date.now();
     for (const [id,job] of jobs) {
-        if (job.expires && job.expires <= now && !job.task) {
+        if (job.expires && job.expires <= now && !job.task && !job.releasing) {
             jobs.delete(id); await discard(job); notify(true);
         }
     }
@@ -852,6 +866,25 @@ async function failedImages(batch,ids) {
     }
     return failed;
 }
+async function cancelImageBatch(id) {
+    if (typeof id !== 'string' || !id) throw new Error('mediaBadFile');
+    const stopped = [];
+    // Detach every waiting member before an aborted worker can start its successor.
+    for (const job of jobs.values()) {
+        if (job.imageBatch !== id) continue;
+        if (waitingJobs.delete(job)) {
+            jobs.delete(job.id);
+            stopped.push(forgetImageRetry(job).then(() => discard(job)));
+        } else if (job.task) {
+            job.controller.abort();
+            stopped.push(job.task);
+        }
+    }
+    if (stopped.length) {
+        notify(true);
+        await Promise.all(stopped);
+    }
+}
 async function imageBatchControl(m) {
     const failed = await failedImages(m.id,m.keys);
     if (m.op === 'imageBatchFolder') {
@@ -868,16 +901,71 @@ async function imageBatchControl(m) {
     notify(true);
     return count;
 }
+const withImageBatch = (id,fn) => navigator.locks.request('snag-images-'+id,fn);
+
+async function releaseFinishedRecord({id,imageIds}) {
+    if (!BiliBatches.clearFinished(id)) return false;
+    const members = () => imageIds ? [...jobs.values()].filter(job => job.imageBatch === id) :
+        jobs.has(id) ? [jobs.get(id)] : [];
+    const finished = job => ['done','failed','cancelled'].includes(job.state);
+    // A failure can be visible while its retry files are still being closed.
+    const settling = members().filter(job => finished(job) && job.task);
+    if (settling.length) await Promise.all(settling.map(job => job.task));
+    const current = members();
+    if (current.some(job => !finished(job) || job.task || job.releasing)) return false;
+    for (const job of current) job.releasing = true;
+    try {
+        const missing = new Set(imageIds || [id]);
+        for (const job of current) {
+            await discard(job,true);
+            if (!garbage.get(root).has(job.id)) missing.delete(job.id);
+        }
+        // A cancelled or expired job may already have left memory before disk cleanup finished.
+        for (const name of missing) if (jobName.test(name)) {
+            await remove(root,name,true);
+            garbage.get(root).delete(name);
+        }
+        if (imageIds) {
+            await ImageBatchRetries.forget(id);
+            acceptedImageBatches.delete(id);
+        }
+        for (const job of current) {
+            jobs.delete(job.id);
+            clearTimeout(job.expiryTimer);
+        }
+        return true;
+    } finally {
+        for (const job of current) delete job.releasing;
+    }
+}
+async function releaseHistory(records) {
+    const retained = [];
+    let failed = false;
+    for (const record of records) {
+        const clear = () => releaseFinishedRecord(record);
+        try {
+            if (await (record.imageIds ? withImageBatch(record.id,clear) : clear())) continue;
+        } catch (error) {
+            failed = true;
+            console.warn(error);
+        }
+        retained.push(record.id);
+    }
+    return {retained,failed,snapshot:publishJobs()};
+}
 async function command(m) {
     await initialized;
     if (m.op === 'ping') return;
     if (m.op === 'saved') { saves.get(m.id)?.(m); return; }
     if (m.op === 'legacy') return MediaLegacy.receive(m.data);
-    if (m.op === 'list') return [...jobs.values()].map(view).concat(BiliBatches.views());
+    if (m.op === 'list') return jobViews();
+    if (m.op === 'historySnapshot') return historySnapshot();
+    if (m.op === 'releaseHistory') return releaseHistory(m.records);
     if (m.op === 'catalog') return BiliAPI.catalog(m.request);
     if (m.op === 'imagePreview') return sendImagePreview(m.request);
-    if (m.op === 'imageBatchStart') return startImageBatch(m.request);
-    if (m.op === 'imageBatchRetry' || m.op === 'imageBatchFolder') return imageBatchControl(m);
+    if (m.op === 'imageBatchStart') return withImageBatch(m.request.imageBatch,() => startImageBatch(m.request));
+    if (m.op === 'imageBatchCancel') return withImageBatch(m.id,() => cancelImageBatch(m.id));
+    if (m.op === 'imageBatchRetry' || m.op === 'imageBatchFolder') return withImageBatch(m.id,() => imageBatchControl(m));
     if (m.op === 'batchStart') return BiliBatches.start(m.request);
     if (m.op === 'batchControl') return BiliBatches.control(m);
     if (m.op === 'start') {
@@ -889,7 +977,7 @@ async function command(m) {
         return enqueue(newJob(req));
     }
     const job = jobs.get(m.id);
-    if (!job) return;
+    if (!job || job.releasing) return;
     const canRetry = job.request && job.state === 'failed' && !job.task && job.expires > Date.now();
     if (m.op === 'retryFolder' && canRetry && job.error === 'mediaFolderAccess' && job.request.destination?.handle)
         return SnagFolders.issueTicket(job.request.destination.handle);
@@ -900,7 +988,7 @@ async function command(m) {
             if (req.key !== job.key || req.mode !== job.mode || req.tabId !== job.tabId) throw new Error('mediaBadFile');
         }
         const destination = req && await SnagFolders.resolve(req.destination);
-        if (jobs.get(m.id) !== job || job.state !== 'failed' || job.expires <= Date.now()) return;
+        if (jobs.get(m.id) !== job || job.releasing || job.state !== 'failed' || job.expires <= Date.now()) return;
         const duplicate = activeCopy(job.request);
         if (duplicate) return view(duplicate);
         if (req && !job.ready.some(Boolean)) {

@@ -130,8 +130,7 @@ test('跨网站下载列表、后台图片批次与重启后的历史', async t 
 
     await p.eval('document.querySelector('+JSON.stringify(batch+' [data-action=clear]')+').click()');
     assert.ok(await until(async () => (await history()).every(entry => entry.kind !== 'images')));
-    // The completed image jobs still live in the offscreen cache and report
-    // snapshots until expiry. Their previous history must stay cleared.
+    // A subsequent host snapshot must not bring back the cleared history.
     const host = (await b.targets()).find(target => target.url === b.url('media-host.html'));
     if (host) {
         const media = await b.attach(host.targetId,false);

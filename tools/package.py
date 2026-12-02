@@ -18,11 +18,11 @@ PACKAGE_FILES = (
 )
 
 
-def build(browser, destination, signing_key):
+def build(destination, signing_key):
     subprocess.run(["node", str(ROOT / "tools/check-dependencies.js")], check=True)
-    manifest = ROOT / ("manifest.firefox.json" if browser == "firefox" else "manifest.json")
+    manifest = ROOT / "manifest.json"
     version = json.loads(manifest.read_text(encoding="utf-8"))["version"]
-    name = f"snag-{version}" + ("-firefox" if browser == "firefox" else "")
+    name = f"snag-{version}"
     destination.mkdir(parents=True, exist_ok=True)
     files = [(manifest, "manifest.json"), (ROOT / "LICENSE", "LICENSE")]
     for pattern in PACKAGE_FILES:
@@ -52,10 +52,7 @@ def build(browser, destination, signing_key):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--browser", choices=("chromium", "firefox"), default="chromium")
     parser.add_argument("--output", type=Path, default=ROOT / "dist")
     parser.add_argument("--key", type=Path, help="Also sign the Chromium package with this existing key")
     args = parser.parse_args()
-    if args.key and args.browser != "chromium":
-        parser.error("CRX signing is only available for Chromium.")
-    build(args.browser, args.output.resolve(), args.key)
+    build(args.output.resolve(), args.key)

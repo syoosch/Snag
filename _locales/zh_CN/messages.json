@@ -8,6 +8,7 @@
   "downloadPanelUnavailable": {"message":"暂时无法读取下载列表。"},
   "downloadPanelSaved": {"message":"下载已完成"},
   "downloadPanelCancelled": {"message":"已取消"},
+  "downloadPanelCancelBatch": {"message":"整批取消"},
   "downloadPanelHandedOff": {"message":"已交给外部下载工具"},
   "downloadPanelSource": {"message":"打开来源网页"},
   "downloadPanelImageCount": {"message":"已保存 $done$/$total$ 张","placeholders":{"done":{"content":"$1"},"total":{"content":"$2"}}},

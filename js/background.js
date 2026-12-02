@@ -1,11 +1,4 @@
-/**
- * chrome 使用v3 background.service_worker 加载模式
- * firefox 使用v2 background.scripts 加载模式
- * firefox 在 manifest 文件中已经加载以下脚本，如果已经加载 G 变量存在，不再加载。
- */
-if (typeof G === 'undefined') {
-    importScripts("/js/polyfill.js", "/js/function.js", "/js/templates.js", "/js/init.js", "/js/media-bridge.js", "/js/local-stream.js", "/js/media-formats.js", "/js/image-batch-retries.js", "/js/download-history.js");
-}
+importScripts("/js/polyfill.js", "/js/function.js", "/js/templates.js", "/js/init.js", "/js/media-bridge.js", "/js/local-stream.js", "/js/media-formats.js", "/js/download-history.js");
 SnagStream.sweep().catch(console.warn);
 
 // Service Worker 5分钟后会强制终止扩展
@@ -47,18 +40,14 @@ G.blackList = new Set();    // 正则屏蔽资源列表
 
 // Only the background owns the browser action. Older browsers keep the popup.
 function configureSidebar(enabled) {
-    const chromiumPanel = !!chrome.sidePanel.getOptions;
-    const firefoxPanel = G.isFirefox && !G.isMobile && !!globalThis.browser?.sidebarAction;
-    if (chromiumPanel) chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: enabled });
-    chrome.action.setPopup({ popup: enabled && (chromiumPanel || firefoxPanel) ? "" : "popup.html" });
+    const hasPanel = !!chrome.sidePanel.getOptions;
+    if (hasPanel) chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: enabled });
+    chrome.action.setPopup({ popup: enabled && hasPanel ? "" : "popup.html" });
 }
 chrome.storage.sync.get({ sidePanel: true }, settings => configureSidebar(settings.sidePanel));
 chrome.storage.onChanged.addListener((changes, area) => {
     if (area === "sync" && changes.sidePanel) configureSidebar(changes.sidePanel.newValue ?? true);
 });
-if (G.isFirefox && globalThis.browser?.sidebarAction) {
-    chrome.action.onClicked.addListener(() => browser.sidebarAction.open());
-}
 
 /**
  *  定时任务
@@ -144,9 +133,6 @@ function findMedia(data, isRegex = false, filter = false, timer = false) {
     if (data.initiator != "null" &&
         data.initiator != undefined &&
         isSpecialPage(data.initiator)) { return; }
-    if (G.isFirefox &&
-        data.originUrl &&
-        isSpecialPage(data.originUrl)) { return; }
     // 屏蔽特殊页面的资源
     if (isSpecialPage(data.url)) { return; }
     const urlParsing = new URL(data.url);
@@ -217,15 +203,14 @@ function findMedia(data, isRegex = false, filter = false, timer = false) {
     if (!filter) {
         // Resource Timing can hide application/octet-stream. Pass only this response hint to its originating document.
         if (!isRegex && data.tabId >= 0 && data.frameId >= 0 && data.method === "GET" && data.type === "xmlhttprequest" &&
-            data.header?.type === "application/octet-stream" && data.documentUrl !== "about:srcdoc" && !srcdocDocuments.has(data.documentId)) {
-            const target = data.documentId && !G.isFirefox ? {documentId:data.documentId} : {frameId:data.frameId};
+            data.header?.type === "application/octet-stream" && !srcdocDocuments.has(data.documentId)) {
+            const target = data.documentId ? {documentId:data.documentId} : {frameId:data.frameId};
             chrome.tabs.sendMessage(data.tabId,{Message:"sidebarBinarySample",url:data.url,time:data.timeStamp},target).catch(() => {});
         }
         return;
     }
 
-    // 谜之原因 获取得资源 tabId可能为 -1 firefox中则正常
-    // 检查是 -1 使用当前激活标签得tabID
+    // 无法定位请求的标签页时，使用当前激活的标签页。
     data.tabId = data.tabId == -1 ? G.tabId : data.tabId;
 
     cacheData[data.tabId] ??= [];
@@ -263,7 +248,7 @@ function findMedia(data, isRegex = false, filter = false, timer = false) {
             tabId: data.tabId,
             frameId: data.frameId,
             documentId: data.documentId,
-            fromSrcdoc: (data.documentUrl === "about:srcdoc" || srcdocDocuments.has(data.documentId)) || undefined,
+            fromSrcdoc: srcdocDocuments.has(data.documentId) || undefined,
             method: data.method !== "GET" ? data.method : undefined,
             isRegex: isRegex,
             requestId: data.requestId ?? Date.now().toString(),
@@ -353,7 +338,7 @@ function isCapturedImage(record) {
 function observeSegmentTransfer(data) {
     const {tabId,frameId,documentId,url,header} = data;
     if (tabId < 0 || frameId < 0 || data.method !== "GET" || ![200,206].includes(data.statusCode) ||
-        data.documentUrl === "about:srcdoc" || srcdocDocuments.has(documentId) ||
+        srcdocDocuments.has(documentId) ||
         !Number.isSafeInteger(header.responseSize) || header.responseSize <= 0 ||
         !SnagFormat.segmentSample(url,header.type,data.type === "xmlhttprequest" || data.type === "media")) return;
     const sample = {url,frameId,documentId,getTime:data.timeStamp,bytes:header.responseSize,offset:header.rangeStart};

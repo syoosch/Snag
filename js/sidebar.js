@@ -145,7 +145,7 @@ async function syncPlayerFiles(id, state, force = false) {
     if (watch) {
         if (!force && previous?.identity === identity) ({sources,qualities,segments,manifests,representations} = previous);
         else {
-            const target = state.documentId && !G.isFirefox ? {tabId:id,documentIds:[state.documentId]} : {tabId:id,frameIds:[state.frameId]};
+            const target = state.documentId ? {tabId:id,documentIds:[state.documentId]} : {tabId:id,frameIds:[state.frameId]};
             const [reply] = await chrome.scripting.executeScript({target,world:"MAIN",func:SnagPlayer.readYouTubeFormats,args:[watch.youtubeId]}).catch(() => []);
             if (!current()) return;
             sources = SnagPlayer.directSources(reply?.result?.files);
@@ -1034,7 +1034,7 @@ function render() {
     }
     empty.textContent = message;
     empty.hidden = !message;
-    $id("help").hidden = !availableTab || blocked || !enabled || G.version < (G.isFirefox ? 128 : 102);
+    $id("help").hidden = !availableTab || blocked || !enabled || G.version < 102;
     updateBatch();
 }
 function selectableGroups() {
@@ -1378,6 +1378,6 @@ for (const button of document.querySelectorAll("[data-script]")) {
 awaitG(async () => {
     const [tab] = await chrome.tabs.query({ active:true,currentWindow:true });
     windowId = tab?.windowId;
-    await mediaCommand('list').then(receiveJobs).catch(() => {});
+    await mediaCommand('historySnapshot').then(receiveMediaSnapshot).catch(() => {});
     if (fixedTab || tab?.id) await refreshTab(fixedTab || tab.id);
 });
