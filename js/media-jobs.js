@@ -83,6 +83,7 @@ function view(job) {
         sourceUrl:job.sourceUrl,sourceIncognito:job.sourceIncognito,replacesFileId:job.replacesFileId,filename:job.filename,destination:job.savedDestination,
         totalParts:job.totalParts,completedParts:job.partCounts?.reduce((sum,n) => sum+n,0),canRetry:state === 'failed' && !!job.request,
         imageBatch:job.imageBatch,batchTitle:job.batchTitle,retryStored:job.retryStored,attachment:job.attachment,
+        clip:job.clip,clipStrategy:job.clipStrategy,
         bytes:job.counts.reduce((a,b) => a+b,0)};
 }
 function jobViews() {
@@ -166,6 +167,12 @@ async function fetchPart(file,part,signal) {
         } finally { if (rule) await bridge('release',{id:rule}); }
     });
 }
+function imageResponse(file,response) {
+    const responseUrl = response.url || file.url;
+    const serverName = SnagImageSources.dispositionName(response.headers.get('content-disposition')) ||
+        (responseUrl === file.url ? file.serverName : '');
+    return {responseUrl,serverName};
+}
 async function sendImagePreview({token,file}) {
     if (!/^[a-f\d-]{36}$/.test(token) || file?.kind!=='image') throw new Error('mediaBadFile');
     const channel = new BroadcastChannel('snag-image-'+token), controller=new AbortController();
@@ -182,7 +189,7 @@ async function sendImagePreview({token,file}) {
         const response=await fetchPart(file,{url:file.url},signal);
         const type=(response.headers.get('content-type') || '').split(';')[0].toLowerCase();
         if (/^(?:text\/html|application\/json)/.test(type)) throw new Error('mediaBadFile');
-        channel.postMessage(await response.blob());
+        channel.postMessage({blob:await response.blob(),...imageResponse(file,response)});
     } finally { clearTimeout(timer); controller.abort(); channel.close(); }
 }
 async function readList(file,signal,activity) {
@@ -217,19 +224,30 @@ async function appendPart(job,index,track,part,out,signal,activity) {
     // a valid-looking prefix of the movie.
     let range = part.range, remainder = false;
     do {
-        const response = await fetchPart(track,{...part,range},signal);
+        const clipRange = range && job.plan.clip && job.plan.clip.strategy !== 'full';
+        const response = await fetchPart(track,{...part,range},signal).catch(error => {
+            if (clipRange && error.sourceFailure?.status === 416) throw new Error('mediaClipRangeUnavailable');
+            throw error;
+        });
         const reader = response.body.getReader();
         try {
+            if (job.clip && !response.headers.has('content-length') && (response.headers.has('icy-name') || response.headers.has('icy-metaint')))
+                throw new Error('mediaLive');
             if (track.attachment) attachmentResponse(track,response,remainder);
             if (track.imageVersion) {
                 const mime=(response.headers.get('content-type') || '').split(';')[0].toLowerCase();
                 if (mime && !mime.startsWith('image/') && mime!=='application/octet-stream') throw sourceError('mediaUnexpectedResponse');
+                if (!remainder) Object.assign(track,imageResponse(track,response));
                 track.mime=mime;
                 track.ext=SnagFormat.extension({type:mime,url:response.url}) || track.ext;
             }
             if (job.plan.copy && !track.ext) track.ext = SnagFormat.extension({type:response.headers.get('content-type'),url:response.url});
             if (['video','audio'].includes(track.kind) && /^(text\/html|application\/json)\b/i.test(response.headers.get('content-type') || '')) throw sourceError('mediaUnexpectedResponse');
             const cr = /^bytes (\d+)-(\d+)\/(\d+|\*)$/i.exec(response.headers.get('content-range') || '');
+            if (clipRange && (response.status !== 206 || !cr || +cr[1] !== range.offset ||
+                +cr[2] !== range.offset+range.length-1 || track.indexedTotal && +cr[3] !== track.indexedTotal ||
+                track.indexedETag && response.headers.get('etag') !== track.indexedETag ||
+                !/^(identity)?$/i.test(response.headers.get('content-encoding') || ''))) throw new Error('mediaClipRangeUnavailable');
             if (response.status === 206 && (!cr || Number(cr[1]) !== (range?.offset || 0))) throw sourceError('mediaResponseIncomplete');
             const size = cr && cr[3] !== '*' ? +cr[3] : Number(response.headers.get('content-length')) || 0;
             if (!part.key && !part.range && track.parts.length === 1 && size && size !== job.sizes[index]) {
@@ -519,7 +537,7 @@ async function receivedImage(file,attempt,signal) {
     const prefix=new Uint8Array(await file.slice(0,512).arrayBuffer());
     const tag=String.fromCharCode(...prefix);
     if (!file.size || /^\s*(?:<!doctype\s+html|<html\b|<head\b|<body\b|[\[{])/i.test(tag)) throw sourceError('mediaUnexpectedResponse');
-    const mime=SnagFormat.imageMime(prefix) || attempt.mime;
+    const mime=SnagFormat.imageMime(prefix) || attempt.mime || file.type;
     const ext=SnagFormat.extension({type:mime,ext:attempt.ext});
     if (attempt.upgrade && (!ext || /^(?:png|jpe?g|webp|gif|avif|bmp|ico)$/i.test(ext))) {
         // DOM image decoding can wait for a visible frame in an offscreen document.
@@ -543,15 +561,30 @@ function runCodec(message,signal) {
     });
 }
 async function receiveTrack(job,index,track,signal,abortParts) {
-    if (track.imageVersions?.length) {
+    if (track.imageVersions?.length || track.kind === 'image' && (track.imageNaming || track.inline)) {
+        if (job.ready[index] && track.imageResult) return;
         let failure;
-        for (const file of track.imageVersions) {
+        for (const file of track.imageVersions?.length ? track.imageVersions : [track]) {
             const attempt={...file,imageVersion:true,parts:[{url:file.url}]};
             try {
                 await receive(job,index,attempt,signal,abortParts);
-                const actual=await receivedImage(await job.ready[index].getFile(),attempt,signal);
+                const entry=job.ready[index];
+                const bytes=entry instanceof Blob ? entry : await entry.getFile();
+                const actual=await receivedImage(bytes,attempt,signal);
                 track.ext=actual.ext;
-                track.imageResult={url:file.url,type:actual.type};
+                if (!track.inline) {
+                    track.imageResult={url:file.url,type:actual.type};
+                    if (file.url !== track.url) track.imageResult.sourceUrl=track.url;
+                }
+                if (track.imageNaming) {
+                    const naming=track.imageNaming;
+                    const source={url:attempt.responseUrl || file.url,serverName:attempt.serverName,type:actual.type,ext:actual.ext};
+                    if (track.imageResult) track.imageResult.name=SnagImageSources.filename({...source,fallback:''});
+                    // Keep a validated name across save failures and persistent batch retries.
+                    const fields={...naming,...source,serverName:naming.resolvedName || source.serverName};
+                    naming.resolvedName=SnagImageSources.filename({...fields,prefix:''});
+                    job.title=job.request.title=naming.prefix ? SnagImageSources.filename(fields) : naming.resolvedName;
+                }
                 return;
             } catch (error) {
                 job.ready[index]=null;
@@ -585,9 +618,11 @@ async function receiveTrack(job,index,track,signal,abortParts) {
 async function receiveYouTube(job,signal) {
     const {youtube,mode,windowId} = job.request;
     const quality = {videoId:youtube.videoId,height:youtube.height,fps:youtube.fps,duration:youtube.duration};
+    if (job.clip) quality.clipStart = job.clip.start;
     const kinds = mode === 'full' ? ['video','audio'] : [mode];
     const context = {job:job.id,quality,mode,windowId};
     const outputs = new Map();
+    let clockShifts;
     let lastProgress = Date.now(), bestTime = 0;
     try {
         for (const [index,kind] of kinds.entries()) {
@@ -618,7 +653,14 @@ async function receiveYouTube(job,signal) {
             if (part.frontier > bestTime) { bestTime = part.frontier; lastProgress = Date.now(); }
             if (part.frontier != null) job.segmentProgress = Math.min(99,Math.floor(100*part.frontier/quality.duration));
             notify();
-            if (part.done) break;
+            if (part.done) {
+                if (job.clip) {
+                    if (!Array.isArray(part.clockShifts) || part.clockShifts.length !== kinds.length || !part.clockShifts.every(Number.isFinite))
+                        throw new Error('mediaSegmentIncomplete');
+                    clockShifts = part.clockShifts;
+                }
+                break;
+            }
             if (Date.now()-lastProgress > 120000) throw new Error('mediaSegmentIncomplete');
             if (!part.block) await wait(200);
         }
@@ -628,6 +670,7 @@ async function receiveYouTube(job,signal) {
             job.ready[out.index] = out.handle;
         }
         job.plan = {tracks:kinds.map((kind,i)=>({kind,size:job.counts[i]})),copy:false};
+        if (job.clip) job.plan.clip = {...job.clip,duration:quality.duration,strategy:'full',clockShifts};
     } catch (error) {
         for (const out of outputs.values()) {
             await out.writer?.abort().catch(()=>{});
@@ -640,6 +683,7 @@ async function receiveYouTube(job,signal) {
     }
 }
 const manifestFallback = new Set(['mediaSourceFailed','mediaBadFile','mediaNoAudio','mediaNoVideo','mediaSegmentQuality','mediaSegmentIncomplete']);
+const clipFallback = new Set(['mediaClipRangeUnavailable','mediaBadFile','mediaNoAudio','mediaNoVideo','mediaSegmentIncomplete']);
 async function youtubeManifest(request,signal) {
     function mediaUrl(value) {
         const url = new URL(value);
@@ -658,20 +702,21 @@ async function youtubeManifest(request,signal) {
             return {...plan,copy:false,youtubeManifest:true};
         } catch (error) {
             signal.throwIfAborted();
-            if (error.message === 'mediaProtected' || error.message === 'mediaLive') throw error;
+            if (['mediaProtected','mediaLive','mediaClipInvalid'].includes(error.message)) throw error;
         }
     }
 }
-function outputName(name,ext) {
+function outputName(name,ext,clip) {
     const suffix = /^[a-z0-9]{1,8}$/i.test(ext || '') ? ext : 'mp4';
     const input = String(name || 'media');
     const lastExtension = /\.([a-z0-9]{1,8})$/i.exec(input)?.[1];
     const replaceExtension = lastExtension && (lastExtension.toLowerCase() === suffix.toLowerCase() ||
         /^(mp4|m4[avs]|webm|mov|mkv|mp3|flac|aac|wav|ogg|ts|m3u8|mpd|jpe?g|webp|avif|png|gif|svg|ico|bmp|tiff?|jxl|heic)$/i.test(lastExtension));
+    const marker = clip ? ' '+MediaClip.marker(clip) : '';
     let stem = (replaceExtension ? input.slice(0,-lastExtension.length-1) : input)
-        .replace(/[<>:"/\\|?*\u0000-\u001f]/g,'_').trim().slice(0,145).replace(/[\s.]+$/,'') || 'media';
+        .replace(/[<>:"/\\|?*\u0000-\u001f]/g,'_').trim().slice(0,clip ? 148-suffix.length-marker.length : 145).replace(/[\s.]+$/,'') || 'media';
     if (/^(?:con|prn|aux|nul|com\d|lpt\d)(?:\.|$)/i.test(stem)) stem = '_' + stem;
-    return stem + '.' + suffix;
+    return stem + marker + '.' + suffix;
 }
 function attachmentName(title,track) {
     if (!track.attachment) {
@@ -688,7 +733,10 @@ function attachmentName(title,track) {
 }
 async function save(job,file,name,signal) {
     const bytes = file instanceof Blob ? file : await file.getFile();
-    const target = job.request.destination;
+    const destination = job.request.destination;
+    const input = job.request.files?.[0];
+    const target = input?.kind === 'image' && input.templateDirectory ?
+        {...destination,path:SnagFolders.relative([destination?.path,input.templateDirectory].filter(Boolean).join('/'))} : destination;
     job.savedDestination = {folder:target?.handle?.name || '',path:target?.path || ''};
     signal.throwIfAborted();
     job.state = 'saving'; notify(true);
@@ -730,6 +778,7 @@ async function save(job,file,name,signal) {
 }
 async function prepareOutput(job,signal,tryManifest) {
     const req = job.request;
+    const request = req.clip ? {...req,forceFullClip:job.forceFullClip,clipPreroll:job.clipPreroll,clipFromStart:job.clipFromStart} : req;
     job.directory ||= await root.getDirectoryHandle(job.id,{create:true});
     const inline = req.files[0];
     if (inline?.inline && !inline.local) {
@@ -737,11 +786,20 @@ async function prepareOutput(job,signal,tryManifest) {
         inline.size = inline.local.size;
     }
     if (req.youtube && !job.plan) {
-        if (tryManifest) job.plan = await youtubeManifest(req,signal);
+        if (tryManifest) job.plan = await youtubeManifest(request,signal);
         if (!job.plan && req.youtube.codec && req.mode !== 'audio') throw new Error('mediaCodecUnavailable');
-        if (!job.plan) await receiveYouTube(job,signal);
+        if (!job.plan) {
+            if (req.clip) { job.clipStrategy='full'; notify(true); }
+            await receiveYouTube(job,signal);
+        }
     }
-    job.plan ||= await MediaSources.plan(req,file => withNetworkTimeout(signal,'mediaPlaylistReadFailed',(s,touch) => readList(file,s,touch)));
+    job.plan ||= await MediaSources.plan(request,file => withNetworkTimeout(signal,'mediaPlaylistReadFailed',(s,touch) => readList(file,s,touch)));
+    if (req.clip) {
+        job.plan.clip ||= {...req.clip,duration:req.duration || req.youtube?.duration,strategy:'full'};
+        if (!job.forceFullClip && !req.youtube && !job.ready.some(Boolean)) await indexedClipPlan(job.plan,req.clip,signal,request);
+        job.clipStrategy=job.plan.clip.strategy;
+        notify(true);
+    }
     const tracks = job.plan.tracks;
     const parts = tracks.every(t => t.playlist) ? tracks.reduce((n,t) => n+t.parts.length,0) : 0;
     job.totalParts = parts > 1 ? parts : 0;
@@ -762,32 +820,50 @@ async function prepareOutput(job,signal,tryManifest) {
     }
     signal.throwIfAborted();
     let output = job.ready[0], ext = tracks[0].ext || 'mp4', codec;
-    if (!job.plan.copy) {
+    if (!job.plan.copy || req.clip) {
         job.state = 'processing'; notify(true);
         output = await job.directory.getFileHandle('output',{create:true});
         ({ext,codec} = await navigator.locks.request('snag-local-codec',{signal},() =>
-            runCodec({inputs:job.ready,output,mode:req.mode,paired:tracks.length > 1,expected:req.youtube},signal)));
+            runCodec({inputs:job.ready,output,mode:req.mode,paired:tracks.length > 1,audioOnly:tracks.every(t=>t.kind==='audio'),
+                clip:job.plan.clip && {...job.plan.clip,playerClock:req.clipPlayerClock || !!req.youtube,
+                    duration:job.plan.clip.duration || req.duration || req.youtube?.duration},
+                expected:req.youtube || (req.clip && req.clipQuality)},signal)));
     }
     return {output,ext,codec};
+}
+async function prepareWithFallback(job,signal) {
+    let tryManifest = true;
+    for (;;) {
+        try { return await prepareOutput(job,signal,tryManifest); }
+        catch (error) {
+            signal.throwIfAborted();
+            const partial = job.plan?.clip && job.plan.clip.strategy !== 'full' && !job.forceFullClip;
+            if (partial && error.message === 'mediaClipKeyUnavailable' && !job.clipFromStart) {
+                if (job.clipPreroll) job.clipFromStart = true;
+                else job.clipPreroll = 8;
+            } else if (partial && clipFallback.has(error.message)) {
+                job.forceFullClip = true;
+            } else if (tryManifest && job.plan?.youtubeManifest && !(job.request.youtube.codec && job.mode !== 'audio') && manifestFallback.has(error.message)) {
+                tryManifest = false;
+            } else throw error;
+            // Input files belong to one plan. Never append bytes from a new window to them.
+            await discard(job);
+            job.plan = null; job.sizes = []; job.total = 0; job.clipStrategy = undefined;
+            job.state = 'downloading'; notify(true);
+        }
+    }
 }
 async function processJob(job) {
     const signal = job.controller.signal, req = job.request;
     try {
         await bridge('dirty');
         signal.throwIfAborted();
-        let result;
-        try { result = await prepareOutput(job,signal,true); }
-        catch (error) {
-            signal.throwIfAborted();
-            if (!job.plan?.youtubeManifest || req.youtube?.codec && req.mode !== 'audio' || !manifestFallback.has(error.message)) throw error;
-            await discard(job);
-            job.plan = null; job.sizes = []; job.total = 0;
-            job.state = 'downloading'; notify(true);
-            result = await prepareOutput(job,signal,false);
-        }
+        const result = await prepareWithFallback(job,signal);
         const outputFile = result.output instanceof Blob ? result.output : await result.output.getFile();
         const track = job.plan?.tracks[0];
-        await save(job,outputFile,job.attachment ? attachmentName(req.title,track) : outputName(req.title,result.ext),signal);
+        const name = job.attachment ? attachmentName(req.title,track) :
+            track.imageNaming?.resolvedName ? req.title : outputName(req.title,result.ext,req.clip);
+        await save(job,outputFile,name,signal);
         job.result = {size:outputFile.size,ext:result.ext,codec:result.codec};
         if (job.plan?.tracks?.[0]?.imageResult) job.result.image=job.plan.tracks[0].imageResult;
         await forgetImageRetry(job);
@@ -827,6 +903,8 @@ async function processJob(job) {
 }
 function validateRequest(req) {
     if (!['full','audio','video'].includes(req?.mode) || !Array.isArray(req.files) || req.files.length > 2) throw new Error('mediaBadFile');
+    if (req.clip != null && (!MediaClip.valid(req.clip,req.duration || req.youtube?.duration) || req.imageBatch ||
+        req.files.some(f => !['video','audio'].includes(f?.kind)))) throw new Error('mediaClipInvalid');
     if (req.youtube) {
         const q = req.youtube;
         if (req.files.length || !/^[\w-]{11}$/.test(q.videoId) || !Number.isInteger(q.height) || q.height < 1 || q.height > 16384 ||
@@ -852,6 +930,7 @@ function queue(job) {
     clearTimeout(job.expiryTimer);
     job.state = 'queued'; job.error = null; job.sourceFailure = null; job.expires = 0;
     job.segmentProgress = undefined;
+    job.clipStrategy = job.plan?.clip?.strategy;
     waitingJobs.add(job);
 }
 function enqueue(job) {
@@ -860,14 +939,21 @@ function enqueue(job) {
     notify(true);
     return view(job);
 }
+function sameClip(a,b) {
+    return a?.start === b?.start && a?.end === b?.end;
+}
 function activeCopy(request) {
     return [...jobs.values()].find(j => j.tabId === request.tabId && j.key === request.key && j.mode === request.mode && j.request?.imageBatch === request.imageBatch &&
-        (j.task || j.state === 'queued'));
+        sameClip(j.clip,request.clip) && (j.task || j.state === 'queued'));
 }
 function newJob(req,id = 'job-' + crypto.randomUUID()) {
     const {key,title,tabId,windowId,mode,sourceUrl,sourceIncognito,imageBatch,batchTitle,replacesFileId} = req;
     const savedDestination = {folder:req.destination?.handle?.name || '',path:req.destination?.path || ''};
     const job = {id,key,title,tabId,windowId,mode,sourceUrl,sourceIncognito,imageBatch,batchTitle,replacesFileId,savedDestination,request:req,ready:[],counts:[]};
+    if (req.clip) {
+        job.clip = req.clip;
+        job.title = [title,MediaClip.marker(req.clip)].filter(Boolean).join(' ');
+    }
     jobs.set(id,job);
     return job;
 }
@@ -1060,7 +1146,7 @@ async function command(m) {
         const req = m.request;
         if (req != null) {
             validateRequest(req);
-            if (req.key !== job.key || req.mode !== job.mode || req.tabId !== job.tabId) throw new Error('mediaBadFile');
+            if (req.key !== job.key || req.mode !== job.mode || req.tabId !== job.tabId || !sameClip(req.clip,job.clip)) throw new Error('mediaBadFile');
         }
         const destination = req && await SnagFolders.resolve(req.destination);
         if (jobs.get(m.id) !== job || job.releasing || job.state !== 'failed' || job.expires <= Date.now()) return;

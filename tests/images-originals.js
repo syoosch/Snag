@@ -76,7 +76,7 @@ test('仅按需读取原图、来源预览与按页批量存图',async t=>{
     }))),[biliMirror,...transcodes,uncropped]);
     await check(p,'frames.get(0).items.some(i=>i.current.endsWith("loaded.png"))');
     await click(p,'rescan'); await check(p,'$id("rescan").textContent===i18n.sideScanned');
-    const row=name=>'Array.from(rows.values()).find(r=>r.node.querySelector("h3").textContent==='+JSON.stringify(name)+')';
+    const row=name=>'Array.from(rows.values()).find(r=>r.group.imageTitle==='+JSON.stringify(name)+')';
     const btn=(name,selector)=>p.eval(row(name)+'.node.querySelector('+JSON.stringify(selector)+').click()');
     await check(p,'$id("cards").children.length===6 && !!'+row('Protected'));
     assert.equal(await p.eval('groups.filter(g=>g.kind==="image").length'),6);
@@ -123,7 +123,8 @@ test('仅按需读取原图、来源预览与按页批量存图',async t=>{
     assert.ok(await until(()=>!!releaseMissing));
     await p.eval('SnagFolders.configure({mode:"browser",relative:"Images"})');
     await click(p,'multi');await click(p,'select-all');await click(p,'image-folder');await click(p,'save-selected');
-    await check(h,'[...jobs.values()].filter(j=>j.title==="Protected").length===2');
+    const protectedKey=await p.eval(row('Protected')+'.group.tracks[0].key');
+    await check(h,'[...jobs.values()].filter(j=>j.key==='+JSON.stringify(protectedKey)+').length===2');
     releaseMissing();
     assert.deepEqual(await b.download([...beforeProtected,'Images'],12000),protectedImage);
     const folder=path.join(b.downloads,'Images','Art_ 01 _ Winter');

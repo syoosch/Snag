@@ -1,5 +1,9 @@
 // A Bilibili video can change inside one browser document. The part number is part of its identity.
 globalThis.SnagBili = (() => {
+    const coverSelector = '.bili-video-card,.bili-video-card__wrap,.bili-video-card__image,.bili-dyn-card-video,.bili-cover-card,.video-page-card-small,.video-card,.video-card-reco,.small-item,.video-preview,.inline-player';
+    const wrapperVideo = '.bpx-player-video-wrap video';
+    // Both page-world calls receive this selector explicitly. Prefer a player outside the covers.
+    const fallbackSelector = wrapperVideo + ':not(:is(' + coverSelector + ',a[href]:not([download])) video),' + wrapperVideo + '[controls]';
     function representation(address) {
         if (typeof address !== "string" || !/\.m4s(?:[?#]|$)/i.test(address)) return;
         let url;
@@ -53,18 +57,28 @@ globalThis.SnagBili = (() => {
             poster:/^https?:\/\//i.test(cover) ? cover : "",duration:page.playerDuration || item.duration || 0};
     }
 
+    function byteRange(value) {
+        const pair = typeof value === 'string' && /^(\d+)-(\d+)$/.exec(value);
+        if (!pair) return;
+        const offset = Number(pair[1]), length = Number(pair[2]) - offset + 1;
+        if (length > 0 && Number.isSafeInteger(offset + length)) return {offset,length};
+    }
     function tracks(dash) {
         const sources = [];
         function add(track, kind) {
             if (!track) return;
             const label = kind === "video" && track.height > 0 ? track.height + "p" : "";
             const codec = SnagPlayer.codecName(track.codecs);
+            const base = track.segmentBase || track.segment_base;
+            const shortEdge = kind === 'video' && track.width > 0 && track.height > 0 ? Math.min(track.width,track.height) : undefined;
             const [rate, divisor = 1] = String(track.frameRate || track.frame_rate || "").split("/").map(Number);
             const fps = kind === "video" && rate/divisor > 0 && rate/divisor < 1000 ? Math.round(100*rate/divisor)/100 : 0;
             for (const address of [track.baseUrl || track.base_url, ...(track.backupUrl || track.backup_url || [])]) {
                 if (!address) continue;
                 const url = address.startsWith("//") ? "https:" + address : address;
                 if (/^https?:\/\//i.test(url)) sources.push({ url, kind, label, codec, fps, bitrate:Number(track.bandwidth) || 0,
+                    shortEdge,indexRange:byteRange(base?.indexRange || base?.index_range),
+                    initRange:byteRange(base?.initialization || base?.Initialization),
                     qualityId:kind === "video" && Number(track.id) > 0 ? Number(track.id) : undefined,
                     size:Number.isSafeInteger(track.size) && track.size > 0 ? track.size : undefined });
             }
@@ -93,7 +107,7 @@ globalThis.SnagBili = (() => {
     function mergeTrack(prior,source) {
         if (!prior) return source;
         const merged = {...prior,...source};
-        for (const field of ["qualityId","label","codec","fps","bitrate","size"]) {
+        for (const field of ["qualityId","label","codec","fps","bitrate","size","shortEdge","indexRange","initRange"]) {
             if (!source[field] && prior[field]) merged[field] = prior[field];
         }
         // During a player switch its reported quality can change before the file address.
@@ -112,13 +126,14 @@ globalThis.SnagBili = (() => {
         return [...known.values()];
     }
     // Runs in the page's world. Return only public player metadata needed for this part.
-    function readPlayer(route, knownCid) {
+    function readPlayer(route, knownCid, fallbackSelector) {
         const state = window.__INITIAL_STATE__;
         const data = state?.videoData;
         const player = window.player;
         const read = method => { try { return player?.[method]?.(); } catch { /* Player not ready. */ } };
         const active = read("getVideoInfo"), manifest = read("getManifest");
-        const main = document.querySelector("#bilibili-player video,.bpx-player-video-wrap video");
+        const main = document.querySelector("#bilibili-player video") || document.querySelector(fallbackSelector) ||
+            [...document.querySelectorAll(".bpx-player-video-wrap video")].find(video => video.mediaKeys || !video.muted && video.volume > 0);
         const liveCid = manifest?.cid || active?.cid;
         const bvid = manifest?.bvid || active?.bvid, aid = manifest?.aid || active?.aid;
         const livePart = Number(active?.p || manifest?.p);
@@ -151,8 +166,10 @@ globalThis.SnagBili = (() => {
         let playing;
         function track(item) {
             if (!item) return;
+            const base = item.segmentBase || item.segment_base;
             return { id:item.id, baseUrl:item.baseUrl || item.base_url, backupUrl:item.backupUrl || item.backup_url || [],
-                height:item.height, codecs:item.codecs, codecid:item.codecid, frameRate:item.frameRate || item.frame_rate, bandwidth:item.bandwidth, size:item.size };
+                segmentBase:base && {indexRange:base.indexRange || base.index_range,initialization:base.initialization || base.Initialization},
+                width:item.width,height:item.height, codecs:item.codecs, codecid:item.codecid, frameRate:item.frameRate || item.frame_rate, bandwidth:item.bandwidth, size:item.size };
         }
         function playbackStatus(supported) {
             const quality = read("getQuality"), address = read("getMediaInfo")?.playUrl;
@@ -253,13 +270,14 @@ globalThis.SnagBili = (() => {
             flac:{audio:track(dash.flac?.audio)}, dolby:{audio:dash.dolby?.audio?.slice(0,16).map(track)} } };
     }
     // Runs only after a user chooses a site tier that has no identified file yet.
-    async function requestQuality(cid, episodeId, qualityId, routeKey) {
+    async function requestQuality(cid, episodeId, qualityId, routeKey, fallbackSelector) {
         const player = window.player;
         const samePart = () => {
             const route = typeof snagBiliRoute === "function" && snagBiliRoute(location.href);
             if (!route || route.key !== routeKey) return false;
             const state = player?.getManifest?.();
-            const main = document.querySelector("#bilibili-player video,.bpx-player-video-wrap video");
+            const main = document.querySelector("#bilibili-player video") || document.querySelector(fallbackSelector) ||
+                [...document.querySelectorAll(".bpx-player-video-wrap video")].find(video => video.mediaKeys || !video.muted && video.volume > 0);
             if (main?.mediaKeys) return false;
             if (!episodeId) {
                 const active = player?.getVideoInfo?.();
@@ -300,5 +318,5 @@ globalThis.SnagBili = (() => {
         } catch { /* The website decides whether this quality is playable for this viewer. */ }
         finally { clearTimeout(timer); }
     }
-    return { route:snagBiliRoute, representation, videoInfo, episodeInfo, tracks, playingTracks, mergeTrack, mergeTracks, readPlayer, requestQuality };
+    return { route:snagBiliRoute, coverSelector, fallbackSelector, representation, videoInfo, episodeInfo, tracks, playingTracks, mergeTrack, mergeTracks, readPlayer, requestQuality };
 })();

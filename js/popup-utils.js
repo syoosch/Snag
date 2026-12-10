@@ -45,6 +45,11 @@ function isPicture(data) {
 function isMediaExt(ext) {
     return ['ogg', 'ogv', 'mp4', 'webm', 'mp3', 'wav', 'm4a', '3gp', 'mpeg', 'mov', 'm4s', 'aac'].includes(ext);
 }
+function capturedImageFilename(data) {
+    if (!SnagImageSources.isImage(data.type,data.ext)) return '';
+    return SnagImageSources.filename({url:data.url,serverName:data.imageResponseName,pageTitle:data.title,
+        type:data.type,ext:data.ext,fallback:i18n.sideImages});
+}
 function isMedia(data) {
     return isMediaExt(data.ext) || data.type?.startsWith("video/") || data.type?.startsWith("audio/");
 }

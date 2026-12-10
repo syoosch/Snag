@@ -210,6 +210,13 @@ globalThis.SnagPageImages = (() => {
             return cache.get(node);
         };
     }
+    function labels(node) {
+        const candidates = [node.getAttribute('alt'),node.getAttribute('aria-label'),node.getAttribute('title'),
+            node.closest('figure')?.querySelector('figcaption')?.textContent];
+        // The noise classifier uses the original label, even when it is too generic for a filename.
+        return {title:(candidates.find(Boolean) || '').trim().slice(0,160),
+            imageDescription:SnagImageSources.description(candidates).replace(/\s+/g,' ').slice(0,160)};
+    }
     function describe(node,current,id,role,originals,imagePixels) {
         const img = role === 'img';
         const anchor = node.closest('a[href]');
@@ -248,7 +255,6 @@ globalThis.SnagPageImages = (() => {
             if (current && (!old || old.url !== current || node.complete)) previous.set(node,{url:current,
                 placeholders,placeholder:!!(node.complete && node.naturalWidth && node.naturalWidth<=8 || /placeholder|spacer|transparent/i.test(current))});
         }
-        const title = node.getAttribute('alt') || node.getAttribute('aria-label') || node.title || node.closest('figure')?.querySelector('figcaption')?.textContent || '';
         const hints = [];
         for (let el=node, depth=0; el && depth<3; depth++,el=el.parentElement)
             hints.push(el.id,el.getAttribute('class'),el.getAttribute('data-testid'));
@@ -257,7 +263,7 @@ globalThis.SnagPageImages = (() => {
         const pixels = img && node.complete && node.naturalWidth && (densityAdjusted ? imagePixels(node,current) : node);
         return {id,kind:'image',role,current,sources:current ? [{url:current}] : [],candidates,aliases,placeholders,
             placeholder:img && previous.get(node)?.placeholder,
-            title:title.trim().slice(0,160),ui,displayEdge:Math.round(Math.max(bounds.width,bounds.height)),policy:node.referrerPolicy || '',
+            ...labels(node),ui,displayEdge:Math.round(Math.max(bounds.width,bounds.height)),policy:node.referrerPolicy || '',
             loaded:img ? !!(node.complete && node.naturalWidth) : !!current,
             width:pixels && (densityAdjusted ? pixels.width : node.naturalWidth) || 0,
             height:pixels && (densityAdjusted ? pixels.height : node.naturalHeight) || 0};
@@ -284,11 +290,9 @@ globalThis.SnagPageImages = (() => {
             if (!/^(?:data:image\/|blob:)/i.test(url)) return;
             blob = await (await fetch(url)).blob();
         }
-        if (!blob.type.startsWith('image/')) {
-            const type=SnagFormat.imageMime(new Uint8Array(await blob.slice(0,512).arrayBuffer()));
-            if (!type) return;
-            blob=blob.slice(0,blob.size,type);
-        }
+        const type = SnagFormat.imageMime(new Uint8Array(await blob.slice(0,512).arrayBuffer())) || blob.type;
+        if (!type.startsWith('image/')) return;
+        if (blob.type !== type) blob=blob.slice(0,blob.size,type);
         return new Promise(resolve=>{
             const reader = new FileReader();
             reader.onload = () => resolve({url:reader.result,type:blob.type,size:blob.size});
@@ -296,5 +300,5 @@ globalThis.SnagPageImages = (() => {
             reader.readAsDataURL(blob);
         });
     }
-    return {attributes,uiHint,pixivOriginals,backgrounds,backgroundIndex,pixelSizes,describe,pickedData};
+    return {attributes,uiHint,pixivOriginals,backgrounds,backgroundIndex,pixelSizes,labels,describe,pickedData};
 })();

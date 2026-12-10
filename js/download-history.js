@@ -78,7 +78,7 @@ const SnagDownloadHistory = (() => {
     function fields(obj,names) {
         return Object.fromEntries(names.filter(k => obj?.[k] != null).map(k => [k,obj[k]]));
     }
-    const progress = ['mode','error','total','bytes','fileId','filename','totalParts','completedParts','segmentProgress','expires'];
+    const progress = ['mode','error','total','bytes','fileId','filename','totalParts','completedParts','segmentProgress','expires','clip','clipStrategy'];
     function jobFields(job) {
         const info = fields(job,progress);
         if (job.destination) info.destination = fields(job.destination,['folder','path']);

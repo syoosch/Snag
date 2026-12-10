@@ -71,6 +71,7 @@ const MediaSources = (() => {
         const variants = [], audio = [], parts = [];
         let variant, range, end = 0, previous, init, partDuration;
         let key = null, sequence = 0, declaredSequence = false, hasMedia = false;
+        let ended = false, clipTimelineUnsafe = false, programStart, clock, elapsed = 0;
         function part(uri, bytes) {
             const url = address(uri,base);
             if (bytes == null) return {url};
@@ -87,6 +88,9 @@ const MediaSources = (() => {
             if (!line) continue;
             if (line.startsWith('#EXT-X-STREAM-INF:')) variant = attributes(line);
             else if (line.startsWith('#EXT-X-MEDIA:')) audio.push(attributes(line));
+            else if (line === '#EXT-X-ENDLIST') ended = true;
+            else if (line === '#EXT-X-DISCONTINUITY' || line === '#EXT-X-GAP') clipTimelineUnsafe = true;
+            else if (line.startsWith('#EXT-X-PROGRAM-DATE-TIME:')) clock = Date.parse(line.slice(25));
             else if (line.startsWith('#EXTINF:')) partDuration = Number(line.slice(8).split(',',1)[0]);
             else if (line.startsWith('#EXT-X-BYTERANGE:')) range = line.slice(17);
             else if (line.startsWith('#EXT-X-MEDIA-SEQUENCE:')) {
@@ -113,6 +117,13 @@ const MediaSources = (() => {
                     if (!Number.isSafeInteger(sequence)) throw new Error('mediaBadFile');
                     const media = part(line,range);
                     media.duration = Number.isFinite(partDuration) && partDuration > 0 ? partDuration : 0;
+                    if (Number.isFinite(clock)) {
+                        const start = clock - Math.round(elapsed*1000);
+                        if (programStart === undefined) programStart = start;
+                        else if (Math.abs(start-programStart) > 100) clipTimelineUnsafe = true;
+                    }
+                    clock = undefined;
+                    elapsed += media.duration;
                     partDuration = undefined;
                     if (key) media.key = key.iv ? key : {...key,iv:sequence.toString(16).padStart(32,'0')};
                     parts.push(media);
@@ -122,9 +133,9 @@ const MediaSources = (() => {
                 }
             }
         }
-        if (!variants.length && !text.includes('#EXT-X-ENDLIST')) throw new Error('mediaLive');
+        if (!variants.length && !ended) throw new Error('mediaLive');
         const duration = parts.every(p => p.init || p.duration > 0) ? parts.reduce((sum,p) => sum + (p.duration || 0),0) : 0;
-        return {variants,audio,parts,ext:init ? 'mp4' : 'ts',duration};
+        return {variants,audio,parts,ext:init ? 'mp4' : 'ts',duration,clipTimelineUnsafe,programStart};
     }
     function rangeSize(parts) {
         if (!parts.length || !parts.every(p => Number.isSafeInteger(p.range?.length) && p.range.length > 0)) return;
@@ -135,13 +146,13 @@ const MediaSources = (() => {
         const renditions = tracks.filter(a => a.TYPE === 'AUDIO' && groupId && a['GROUP-ID'] === groupId && a.URI);
         return renditions.find(a => a.DEFAULT === 'YES') || renditions[0];
     }
-    async function hlsTracks(file, mode, read, wasRequested, level = 0) {
+    async function hlsTracks(file, mode, read, wasRequested, clip, level = 0) {
         if (level > 4) throw new Error('mediaBadFile');
         const {text,url} = await read(file);
         const list = hls(text,url);
         if (!list.variants.length) {
             if (!list.parts.length) throw new Error('mediaBadFile');
-            return [{...file,parts:list.parts,ext:list.ext,remux:true}];
+            return [{...file,parts:list.parts,ext:list.ext,remux:true,clipTimelineUnsafe:list.clipTimelineUnsafe,programStart:list.programStart}];
         }
         const variants = [...list.variants].sort((a,b) => Number(b.BANDWIDTH) - Number(a.BANDWIDTH));
         const wanted = file.quality || (file.playbackHeight && {height:file.playbackHeight});
@@ -170,8 +181,19 @@ const MediaSources = (() => {
         if (!variant) throw new Error('mediaSegmentQuality');
         const chosen = hlsAudio(list.audio,variant.AUDIO);
         const branch = (source,kind) => hlsTracks({...file,url:source,quality:file.quality?.url ? undefined : file.quality,
-            kind:kind === 'audio' ? 'audio' : file.kind},kind,read,wasRequested,level + 1);
-        if (mode === 'audio' && chosen) return branch(address(chosen.URI,url),'audio');
+            kind:kind === 'audio' ? 'audio' : file.kind},kind,read,wasRequested,clip,level + 1);
+        if (mode === 'audio' && chosen) {
+            const sound = await branch(address(chosen.URI,url),'audio');
+            if (clip && sound.length===1 && Number.isFinite(sound[0].programStart) && !sound[0].clipTimelineUnsafe) {
+                // An audio rendition can start later than its video. The companion
+                // playlist supplies its wall clock without fetching any video bytes.
+                const [picture] = await branch(variant.url,'video').catch(()=>[]);
+                if (Number.isFinite(picture?.programStart) && !picture.clipTimelineUnsafe) {
+                    sound[0].programOrigin = Math.min(picture.programStart,sound[0].programStart);
+                }
+            }
+            return sound;
+        }
         const video = await branch(variant.url,mode);
         if (mode === 'full' && chosen) video.push(...await branch(address(chosen.URI,url),'audio'));
         return video;
@@ -181,17 +203,27 @@ const MediaSources = (() => {
         if (!segments.length && !playlist?.sidx) throw new Error('mediaBadFile');
         const parts = [];
         let lastInit;
-        const add = segment => parts.push({url:address(segment.resolvedUri || segment.uri,file.url),range:segment.byterange});
+        const part = segment => ({url:address(segment.resolvedUri || segment.uri,file.url),range:segment.byterange});
         for (const s of segments) {
             if (s.key || s.contentProtection) throw new Error('mediaProtected');
             // mpd-parser also supplies a map with an empty URI and no range when
             // the representation has no initialization segment.
             const init = (s.map?.uri || s.map?.byterange) && JSON.stringify([s.map.resolvedUri,s.map.byterange]);
-            if (init && init !== lastInit) { add(s.map); lastInit = init; }
-            add(s);
+            if (init && init !== lastInit) { parts.push({...part(s.map),init:true}); lastInit = init; }
+            parts.push({...part(s),duration:s.duration,presentationTime:s.presentationTime});
         }
-        if (!segments.length) parts.push({url:address(playlist.sidx.resolvedUri || playlist.sidx.uri,file.url)});
-        return {...file,parts,ext:'mp4',remux:true};
+        const track = {...file,parts,ext:'mp4',remux:true};
+        if (!segments.length) {
+            const index = part(playlist.sidx);
+            track.url = index.url;
+            parts.push({url:index.url});
+            const map = playlist.sidx.map;
+            if (map?.byterange && part(map).url === index.url) {
+                track.indexRange = index.range;
+                track.initRange = map.byterange;
+            }
+        }
+        return track;
     }
     function matchesQuality(expected,w,h,rate) {
         if (Math.min(Number(w),Number(h)) !== expected.height) return false;
@@ -333,7 +365,102 @@ const MediaSources = (() => {
         }
         const picture = best(pictures);
         const tracks = mode === 'audio' ? [sound || picture] : mode === 'full' && picture && sound ? [picture,sound] : [picture || sound];
-        return tracks.map(p => dashTrack({...file,url},p));
+        const multiplePeriods = xml.getElementsByTagNameNS('*','Period').length !== 1;
+        return tracks.map(p => {
+            const track = dashTrack({...file,url,kind:p && p === sound ? 'audio' : file.kind,
+                clipTimelineUnsafe:multiplePeriods || !!p?.discontinuityStarts?.length},p);
+            if (data.duration > 0) track.presentationDuration = data.duration;
+            if (!multiplePeriods && p.sidx) {
+                // SegmentBase only advertises the byte index. Its clock may not
+                // start at zero, and attributes can be inherited from the set or Period.
+                const rep = [...xml.getElementsByTagNameNS('*','Representation')].find(r=>r.id === p.attributes?.NAME);
+                const attr = name => {
+                    for (let node=rep;node;node=node.parentElement) {
+                        const base = [...node.children].find(e=>e.localName==='SegmentBase' && e.hasAttribute(name));
+                        if (base) return Number(base.getAttribute(name));
+                    }
+                };
+                const scale = attr('timescale') ?? 1, offset = attr('presentationTimeOffset') ?? 0;
+                const shift = p.timeline-offset/scale;
+                if (rep && Number.isFinite(shift) && scale>0) track.clockShift = shift;
+                if (!rep || track.clockShift !== 0) track.clipTimelineUnsafe = true;
+            }
+            return track;
+        });
+    }
+
+    // Keep the initialization data and nominal presentation times separate. FFmpeg
+    // sees each downloaded input starting at its own first retained media packet.
+    function trackTimeline(track,origin) {
+        if (track.clipTimelineUnsafe) return;
+        const media = [];
+        let init, end;
+        for (const part of track.parts) {
+            if (part.init) {
+                if (media.length) return; // changing initialization/configuration
+                init = part;
+                continue;
+            }
+            if (!Number.isFinite(part.duration) || part.duration <= 0) return;
+            const start = part.presentationTime ?? end ?? origin;
+            if (!Number.isFinite(start) || end !== undefined && Math.abs(start-end) > 0.002) return;
+            end = start + part.duration;
+            media.push({part,start,end});
+        }
+        if (media.length) return {media,init,end};
+    }
+    function clipPlan(tracks,clip,forceFull = false,options = {}) {
+        const {start,end} = clip;
+        if (!Number.isFinite(start) || start < 0 || end != null && (!Number.isFinite(end) || end <= start) ||
+            !start && end == null) throw new Error('mediaClipInvalid');
+        const whole = {start,end:end ?? null,strategy:'full',offsets:tracks.map(()=>0)};
+        const hlsClocks = tracks.every(t=>Number.isFinite(t.programStart) && !t.clipTimelineUnsafe);
+        const earliestClock = hlsClocks ? Math.min(...tracks.map(t=>t.programOrigin ?? t.programStart)) : 0;
+        const timelines = tracks.map(track=>trackTimeline(track,hlsClocks ? (track.programStart-earliestClock)/1000 : 0));
+        if (tracks.every(t=>Number.isFinite(t.clockShift))) whole.clockShifts = tracks.map(t=>t.clockShift);
+        const declaredDuration = tracks[0]?.presentationDuration;
+        if (declaredDuration > 0) whole.duration = declaredDuration;
+        if (timelines.some(t => !t)) return whole;
+        if (hlsClocks || tracks.every(t=>t.playlist==='dash' && t.parts.some(p=>Number.isFinite(p.presentationTime)))) {
+            whole.fullOffsets = timelines.map(t=>t.media[0].start);
+        } else if (tracks.length>1) {
+            // No shared presentation-time anchor. Check the retained packet clocks
+            // before offsetting either input or promising a sparse result.
+            whole.sharedClock = true;
+        }
+        const duration = Math.min(declaredDuration || Infinity, Math.max(...timelines.map(t=>t.end)));
+        if (start >= duration || end != null && end > duration + 0.05 || !start && end >= duration) throw new Error('mediaClipInvalid');
+        whole.duration = duration;
+        whole.end = Math.min(end ?? duration,duration);
+        if (forceFull) return whole;
+        const first = timelines.map(({media})=>media.findIndex(segment=>segment.end > start));
+        if (first.some(index=>index < 0)) return whole;
+        // Decode from the segment before the video cut. Fetch matching audio
+        // even when its segments use completely different durations.
+        let from = options.clipFromStart ? -Infinity : Math.max(0,start-(options.clipPreroll || 0));
+        for (let i=0;i<tracks.length;i++) {
+            const preceding = options.clipPreroll ? 2 : 1;
+            if (tracks[i].kind !== 'audio') from = Math.min(from,timelines[i].media[Math.max(0,first[i]-preceding)].start);
+        }
+        const selected = timelines.map(({media}) => media.filter(s=>s.end > from && s.start < whole.end));
+        if (selected.some(parts=>!parts.length) || selected.every((parts,i)=>parts.length===timelines[i].media.length)) return whole;
+        for (const [i,track] of tracks.entries()) {
+            const parts = selected[i].map(s=>s.part);
+            track.parts = timelines[i].init ? [timelines[i].init,...parts] : parts;
+            track.size = rangeSize(track.parts);
+        }
+        return {...whole,strategy:options.clipFromStart ? 'prefix' : 'segments',offsets:selected.map(parts=>parts[0].start)};
+    }
+    function mergeClipRanges(parts) {
+        const result = [];
+        for (const part of parts) {
+            const previous = result.at(-1);
+            if (part.range && previous?.range && !part.key && !previous.key && part.url===previous.url &&
+                previous.range.offset+previous.range.length===part.range.offset) {
+                previous.range.length += part.range.length;
+            } else result.push(part.range ? {...part,range:{...part.range}} : part);
+        }
+        return result;
     }
     // A loader can add a query to a queryless playlist reference. Only use a complete observed URL for
     // the same origin and pathname. Two different requests for that path make the lookup ambiguous.
@@ -353,7 +480,7 @@ const MediaSources = (() => {
         const observed = observedRequests(seen);
         const resolve = url => observed.get(url) || url;
         const readList = observed.size ? file => read({...file,url:resolve(file.url)}) : read;
-        if (first.playlist === 'hls') files = await hlsTracks(first,request.mode,readList,url => seen.has(resolve(url)));
+        if (first.playlist === 'hls') files = await hlsTracks(first,request.mode,readList,url => seen.has(resolve(url)),request.clip);
         if (first.playlist === 'dash') files = await dashTracks(first,request.mode,readList);
         const tracks = files.map(f => ({...f,parts:f.parts || (f.local || f.recording ? [] : [{url:address(f.url)}])}));
         for (const track of tracks) if (track.playlist) {
@@ -367,8 +494,14 @@ const MediaSources = (() => {
             }
         }
         // Ordinary complete files retain their original container, tracks and metadata.
-        const copy = request.mode === 'full' && tracks.length === 1 && !tracks[0].remux;
-        return {tracks,copy};
+        const clip = request.clip && clipPlan(tracks,request.clip,request.forceFullClip,request);
+        // A server can ignore Range and return 200. Reading contiguous clear
+        // ranges together avoids repeatedly discarding the same large prefix.
+        if (clip?.strategy==='full') for (const track of tracks) {
+            if (track.playlist && track.parts.length>1) track.parts = mergeClipRanges(track.parts);
+        }
+        const copy = !clip && request.mode === 'full' && tracks.length === 1 && !tracks[0].remux;
+        return {tracks,copy,...(clip && {clip})};
     }
-    return {address,plan,videoVariants,playlistReferences,observedRequests,revisionKey,contentPath,inlineKey,originReferrer};
+    return {address,plan,clipPlan,videoVariants,playlistReferences,observedRequests,revisionKey,contentPath,inlineKey,originReferrer};
 })();

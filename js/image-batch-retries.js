@@ -40,7 +40,7 @@ globalThis.ImageBatchRetries = (() => {
         const url = publicUrl(file.url);
         if (!url || file.inline || Object.keys(file.headers || {}).some(k=>/^(?:authorization|cookie)$/i.test(k))) return;
         const referer = publicUrl(file.headers?.referer);
-        return {url,kind:'image',headers:referer ? {referer} : {},size:file.size,ext:file.ext,upgrade:file.upgrade};
+        return {url,kind:'image',headers:referer ? {referer} : {},size:file.size,ext:file.ext,upgrade:file.upgrade,serverName:file.serverName};
     }
     async function remember(job) {
         const req = job.request;
@@ -52,7 +52,8 @@ globalThis.ImageBatchRetries = (() => {
         const sourceUrl = publicUrl(req.sourceUrl);
         // A resource key can itself contain an expiring URL. The stable job ID identifies a restored row.
         const request = {tabId,windowId,title,imageBatch,batchTitle,destination,sourceUrl,key:job.id,mode:'full',
-            saveAs:false,files:[{...versions[0],ext:image.ext,imageVersions:versions}]};
+            saveAs:false,files:[{...versions[0],url:publicUrl(image.url) || versions[0].url,ext:image.ext,
+                imageNaming:image.imageNaming,templateDirectory:image.templateDirectory,imageVersions:versions}]};
         await transaction('readwrite',store=>store.put({id:job.id,batch:imageBatch,request}));
         return true;
     }

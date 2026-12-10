@@ -9,9 +9,11 @@ const part2 = { page:2, cid:1417563299, part:'第二段', duration:4 };
 const part3 = { page:3, cid:1417563300, part:'第三段', duration:4 };
 const watch = video => 'https://www.bilibili.com/video/' + video.bvid + '/';
 const file = (cid,code,mirror = 'a') => 'https://' + mirror + '.bilivideo.com/video/' + cid + '-1-' + code + '.m4s';
-const track = (cid,id,codecs,bitrate) => ({baseUrl:file(cid,id),codecs,bandwidth:bitrate,height:1080,frameRate:'30000/1001'});
+const track = (cid,id,codecs,bitrate) => ({baseUrl:file(cid,id),codecs,bandwidth:bitrate,width:1920,height:1080,frameRate:'30000/1001',
+    segmentBase:{Initialization:'0-679',indexRange:'680-901'}});
 const dash = cid => ({duration:4,video:[track(cid,100029,'avc1.640028',5200000),track(cid,100032,'av01.0.08M.08',1900000)],
-    audio:[{baseUrl:file(cid,30280),backupUrl:[file(cid,30280,'backup')],codecs:'mp4a.40.2',bandwidth:192000}],
+    audio:[{baseUrl:file(cid,30280),backupUrl:[file(cid,30280,'backup')],codecs:'mp4a.40.2',bandwidth:192000,
+        segment_base:{initialization:'0-539',index_range:'540-703'}}],
     flac:{audio:{baseUrl:file(cid,30251),codecs:'fLaC',bandwidth:990000}}});
 
 test('B 站同一页换片、重扫与独立音轨试听',async t => {
@@ -90,6 +92,20 @@ test('B 站同一页换片、重扫与独立音轨试听',async t => {
     t.check('未播放的画质可直接把正确的音画和来源交给本机任务',pair.length===2 &&
         pair[0].kind==='video' && pair[1].kind==='audio' && pair[1].url.endsWith('-30280.m4s') &&
         pair.every(f=>f.title===oldVideo.title && f.referer==='https://www.bilibili.com/'));
+    const clip = await panel.eval(`(async()=>{
+        const original=mediaCommand;
+        let request;
+        mediaCommand=async (op,params)=>op==='start' ? (request=params.request) : original(op,params);
+        try {
+            const group=groups.find(g=>g.kind==='video' && g.biliId);
+            await startMedia(group,'full',null,{path:''},null,{start:1,end:2});
+            return {quality:request.clipQuality,ranges:request.files.map(f=>[f.initRange,f.indexRange]),urls:request.files.map(f=>f.url)};
+        } finally { mediaCommand=original; }
+    })()`);
+    assert.equal(clip.quality.height,1080); assert.equal(clip.quality.codec,'AV1');
+    assert.deepEqual(clip.urls,pair.map(f=>f.url));
+    assert.deepEqual(clip.ranges,[[{offset:0,length:680},{offset:680,length:222}],[{offset:0,length:540},{offset:540,length:164}]]);
+    t.check('当前 B 站选定版本截取时，视频和配套音轨分别携带自己的初始化区间和索引',true);
     const more = dash(taggedCid);
     more.video.push({...track(taggedCid,30064,'avc1.640028',800000),height:720,size:123456});
     await page.eval('window.__playinfo__=' + JSON.stringify({data:{dash:more}}) + ';fetch("https://api.bilibili.com/x/player/wbi/playurl").then(r=>r.json())');

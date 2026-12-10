@@ -123,6 +123,8 @@ function sidebarGroups(records, frames, pickedKey, currentVideo, route, sources 
         const track = { record, kind, streamPlaylist:!!(stream?.player || details), streamLeaf,partSize:details?.partSize,pictureOnly:details?.pictureOnly,
             label:match?.label || description?.label || "", codec:match?.codec || description?.codec || (streamLeaf ? stream.codec : undefined),
             separate:match?.separate,defaultAudio:match?.defaultAudio,
+            shortEdge:match?.shortEdge || description?.shortEdge,
+            indexRange:match?.indexRange || description?.indexRange,initRange:match?.initRange || description?.initRange,
             fps:match?.fps || description?.fps, bitrate:match?.bitrate || description?.bitrate, size:match?.size || description?.size,
             qualityId:description?.qualityId || match?.qualityId, episodeCid:directEpisode ? info?.cid : undefined, rendition,
             key:bili?.identity || (directEpisode ? url : streamKey || recordKey) };
@@ -213,6 +215,7 @@ function sidebarGroups(records, frames, pickedKey, currentVideo, route, sources 
     for (const frame of frames.values()) {
         for (const item of frame.items) {
             if (!item.stream || !item.loaded || !item.width || item.inactiveSlot || matched.has(item.key)) continue;
+            if (item.suppressPlaceholder && item.key !== pickedKey) continue;
             result.push({key:item.key + ":player",kind:"video",point:item,playerOnly:true,tracks:[]});
         }
     }

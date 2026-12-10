@@ -89,7 +89,7 @@ function qualityLabel(group,track,duration,siteTier) {
 function cardMetadata(group,track,duration) {
     const record = track.record, media = group.kind === "video" || group.kind === "audio";
     const mode = mainDownloadMode(group,track);
-    const saved = mediaJobs.findLast(j => j.tabId === tabId && j.key === track.key && j.mode === mode && j.state === "done" && j.result)?.result ||
+    const saved = mediaJobs.findLast(j => j.tabId === tabId && j.key === track.key && j.mode === mode && !j.clip && j.state === "done" && j.result)?.result ||
         outcomes.get(track.key)?.result;
     const ext = (isPageAttachment(group) && SnagFormat.attachmentExtension(group.point.linkFile || {})) || SnagFormat.extension(record);
     let format = isM3U8(record) ? "HLS" : isMPD(record) ? "DASH" : ext.toUpperCase();

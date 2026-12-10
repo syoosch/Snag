@@ -17,7 +17,7 @@ const SidebarImages = (() => {
     }
     function measure(url,values) {
         const prior = measured.get(url) || {};
-        if (!Object.entries(values).some(([k,v])=>v && prior[k]!==v)) return;
+        if (!Object.entries(values).some(([k,v])=>(v || k==='savedName') && prior[k]!==v)) return;
         remember(measured,url,{...prior,...values});
         scheduleRender();
     }
@@ -81,15 +81,19 @@ const SidebarImages = (() => {
             if (version?.original && version.original!==url) group.originals.push(version.original);
             if (info) {
                 if (info.title) group.imageTitle ||= info.title;
+                if (info.imageDescription) group.imageDescription ||= info.imageDescription;
                 group.displayEdge=Math.max(group.displayEdge || 0,display.get(url) || info.displayEdge || 0);
                 group.ui ||= info.ui;
                 group.originals.push(...(info.candidates || []));
             }
             if (version?.original===url) group.originals.push(url);
             const meta = measured.get(t.record.inline ? g.key : url) || {};
+            const savedHere = meta.savedPage === sourcePageUrl;
             t.image = {width:meta.width || info?.width || 0,height:meta.height || info?.height || 0,
+                type:meta.type || t.record.responseType || t.record.type,
                 format:format(t.record,meta.type),cropped:!!version?.cropped,decoration:!!version?.decoration,
-                size:meta.size || t.record.size || 0,rank:version?.rank || 0,protectedPreview:meta.protectedPreview};
+                size:meta.size || t.record.size || 0,rank:version?.rank || 0,protectedPreview:meta.protectedPreview,
+                savedName:savedHere ? meta.savedName : undefined,savedExt:savedHere ? meta.savedExt : undefined};
             group.tracks.push(t);
         }
         for (const g of buckets.values()) {
@@ -137,6 +141,12 @@ const SidebarImages = (() => {
     function urls(group) {
         return [...new Set([...(group.originals || []),...group.tracks.map(t=>t.record.url)])];
     }
+    function naming(group,track) {
+        const frame = frames.get(group.point?.frameId ?? track.record.frameId);
+        const pageTitle = SnagImageSources.description([frame?.imagePageTitle,frames.get(0)?.imagePageTitle,
+            track.record.fromPage ? undefined : track.record.title]);
+        return {description:group.point?.imageDescription || group.imageDescription,pageTitle,fallback:i18n.sideImages};
+    }
     function facts(track) {
         const m=track.image;
         return [m?.width && m.height && m.width+' × '+m.height,m?.format,m?.size && bytes(m.size)].filter(Boolean);
@@ -153,5 +163,5 @@ const SidebarImages = (() => {
         return (!$id('image-format').value || $id('image-format').value===format) &&
             Math.max(width,height)>=Number($id('image-min').value);
     }
-    return {formats,observe,catalog,measure,urls,facts,compare,matches,reset:()=>measured.clear()};
+    return {formats,observe,catalog,measure,urls,naming,facts,compare,matches,reset:()=>measured.clear()};
 })();

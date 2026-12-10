@@ -85,9 +85,12 @@
     }
     function mainPlayer(node) {
         if (!SnagBili.route(location.href) || !node.closest("#bilibili-player,.bpx-player-video-wrap")) return false;
-        const players = document.querySelectorAll("#bilibili-player video,.bpx-player-video-wrap video");
+        // Recommendation cards can mount a second, fully visible copy of the player wrapper.
+        const mainVideos = document.querySelectorAll("#bilibili-player video");
+        const players = mainVideos.length ? mainVideos :
+            [...document.querySelectorAll(".bpx-player-video-wrap video")].filter(player => !coverPreview(player));
         if (players.length === 1) return players[0] === node;
-        const visible = [...players].filter(player => player.readyState >= 1 && player.checkVisibility?.() && player.getClientRects().length);
+        const visible = [...players].filter(player => player.readyState >= 1 && visiblePlayer(player));
         return visible.length === 1 && visible[0] === node;
     }
     function videoPage() {
@@ -140,6 +143,43 @@
         } catch { /* Some cross-origin videos only expose their poster. */ }
         thumbnails.set(node, { src: node.currentSrc, route, cid, url });
         return url;
+    }
+
+    const biliHost = /(^|\.)bilibili\.com$/i.test(location.hostname);
+    const composedParent = node => node.assignedSlot || node.parentElement || node.getRootNode().host;
+    function navigationLink(link) {
+        const href = webUrl(link.getAttribute('href'));
+        if (!href || href === location.href) return false;
+        const [page,fragment] = href.split('#',2);
+        return page !== location.href.split('#')[0] || /^!?\//.test(fragment || '');
+    }
+    function coverPreview(node) {
+        if (!(node.muted || node.volume === 0) || node.controls || node.mediaKeys) return false;
+        const wrap = biliHost && node.closest('.bpx-player-video-wrap');
+        if (wrap && !node.closest('#bilibili-player')) {
+            if (SnagBili.route(location.href)) {
+                if (document.querySelector('#bilibili-player video')) return true;
+            } else if (window === window.top && location.hostname !== 'player.bilibili.com' && wrap.parentElement && wrap.parentElement !== document.body) {
+                // Some listing cards put the navigation link beside the player instead of around it.
+                const links = wrap.parentElement.querySelectorAll(':scope > a[href]:not([download])');
+                if ([...links].some(navigationLink)) return true;
+            }
+        }
+        for (let ancestor = node; ancestor; ancestor = composedParent(ancestor)) {
+            if (biliHost && ancestor.matches(SnagBili.coverSelector)) return true;
+            if (ancestor.matches('a[href]:not([download])') && navigationLink(ancestor)) return true;
+        }
+        return false;
+    }
+    function visiblePlayer(node) {
+        const box = node.getBoundingClientRect();
+        if (!box.width || !box.height) return false;
+        if (node.checkVisibility) return node.checkVisibility({checkOpacity:true,checkVisibilityCSS:true});
+        if (getComputedStyle(node).visibility !== 'visible') return false;
+        for (let ancestor = node; ancestor; ancestor = composedParent(ancestor)) {
+            if (getComputedStyle(ancestor).opacity === '0') return false;
+        }
+        return true;
     }
 
     function playerContainer(node) {
@@ -227,13 +267,19 @@
         const streamId = container && (/^playerDiv_(\d+)$/.exec(container.id)?.[1] || container.dataset.videoId);
         const currentSlot = tag === "video" && node.matches(".dplayer-video") &&
             node.parentElement?.querySelector(":scope > video.dplayer-video-current");
+        const stream = tag === "video" && (!current || current.startsWith("blob:") || !!node.srcObject);
+        const biliMain = tag === "video" && mainPlayer(node);
         return {
             id: nodeIds.get(node), kind, sources, current, linkFile, attachment:linkFile?.attachment,
-            biliMain:tag === "video" && mainPlayer(node),
+            biliMain,
             page: tag === "video" ? videoPage() : undefined,
+            player: (tag === "video" || tag === "audio") || undefined,
+            live: node.duration === Infinity || undefined,
             playing: (tag === "video" || tag === "audio") && !node.paused && !node.ended && node.readyState >= 1,
-            stream: tag === "video" && (!current || current.startsWith("blob:") || !!node.srcObject) &&
-                (!node.paused || node.getClientRects().length > 0),
+            ended: tag === "video" && node.ended || undefined,
+            stream: stream && (!node.paused || node.getClientRects().length > 0),
+            // Keep reporting the element and its sources for explicit picks and file matching.
+            suppressPlaceholder: stream && (!visiblePlayer(node) || !biliMain && !youtubeId && currentSlot !== node && coverPreview(node)) || undefined,
             protectedMedia: !!node.mediaKeys,
             streamId: /^\d{1,20}$/.test(streamId) ? streamId : undefined,
             inactiveSlot: !!currentSlot && currentSlot !== node,
@@ -393,6 +439,7 @@
         const observedSlots = new WeakSet();
         const slotObserver = new MutationObserver(queue);
         let watchingStream = false;
+        let streamAncestors = new WeakSet();
         let watchedPlayer, watchedMenu, menuVideoId, menuQualities = [], watchRevision = 0;
         const menuObserver = new MutationObserver(queue);
         let pending, hideTimer, outline, highlighted, previewCanvas, audioRoot, previous = "", picking = false;
@@ -478,6 +525,7 @@
             }
             for (const node of imageBoxes.keys()) if (!all.has(node)) { imageResize.unobserve(node); imageBoxes.delete(node); }
             nodes.clear();
+            streamAncestors = new WeakSet();
             for (const node of all) {
                 const link = node.localName === 'a' ? attachmentLink(node) : undefined;
                 if (node.localName === 'a' && !link && !backgrounds.has(node) && inlinePick?.node !== node) continue;
@@ -491,6 +539,7 @@
                 (backgrounds.get(node) || []).forEach((url,i)=>addImage(url,id+':bg'+i,'background'));
                 if (node.localName === 'video') addImage(webUrl(node.poster),id+':poster','poster');
                 if (inlinePick?.node === node) {
+                    inlinePick.item.imageDescription = SnagPageImages.labels(node).imageDescription;
                     list.push(inlinePick.item); nodes.set(inlinePick.item.id,node);
                 }
                 if (node.localName === 'img') {
@@ -500,6 +549,11 @@
                 if (!node.matches(mediaSelector)) continue;
                 const item = describe(node,link);
                 if (!item) continue;
+                if (item.loaded && item.width && (item.stream || item.suppressPlaceholder)) {
+                    for (let ancestor = node; ancestor && !streamAncestors.has(ancestor); ancestor = composedParent(ancestor)) {
+                        streamAncestors.add(ancestor);
+                    }
+                }
                 if (node.matches("video.dplayer-video") && !observedSlots.has(node)) {
                     observedSlots.add(node);
                     slotObserver.observe(node,{attributes:true,attributeFilter:["class"]});
@@ -548,10 +602,11 @@
             const segments = watchingStream ? [...segmentSamples.keys()] : [];
             const videoSegments = segments.filter(url => segmentSamples.get(url));
             const referrerPolicy = pageReferrerPolicy();
-            const signature = JSON.stringify([list,info,playlists,segments,videoSegments,watchRevision,referrerPolicy]);
+            const imagePageTitle = pageTitle.slice(0,160);
+            const signature = JSON.stringify([list,info,playlists,segments,videoSegments,watchRevision,referrerPolicy,imagePageTitle]);
             if (signature !== previous) {
                 previous = signature;
-                port.postMessage({type:"elements",list,info,playlists,segments,videoSegments,watchRevision,referrerPolicy,documentStart:performance.timeOrigin});
+                port.postMessage({type:"elements",list,info,playlists,segments,videoSegments,watchRevision,referrerPolicy,imagePageTitle,documentStart:performance.timeOrigin});
             }
             return backgrounds;
         }
@@ -563,7 +618,7 @@
                 if (publishPending || backgroundImages.update()) publish();
             },180);
         }
-        const watchedNodes = 'video,audio,img,source,base,.ytp-settings-menu,meta[name="referrer" i]';
+        const watchedNodes = 'video,audio,img,source,base,title,figcaption,.ytp-settings-menu,meta[name="referrer" i]';
         function relevantAnchor(node) {
             return node?.localName === 'a' && (nodes.get(nodeIds.get(node)) === node || !!attachmentLink(node));
         }
@@ -574,8 +629,8 @@
             return false;
         }
         const observation = {childList:true,subtree:true,characterData:true,attributes:true,attributeOldValue:true,
-            attributeFilter:["src","srcset","sizes","href","poster","alt","title","aria-label","aria-labelledby","label","data-quality","type","download","id","data-video-id","name","content","style","class","media","referrerpolicy","data-pswp-src",...SnagPageImages.attributes]};
-        const mediaEvents = ["load","loadeddata","loadedmetadata","durationchange","resize","emptied","playing","pause","ended","encrypted"];
+            attributeFilter:["src","srcset","sizes","href","poster","alt","title","aria-label","aria-labelledby","label","data-quality","type","download","id","data-video-id","name","content","style","class","hidden","muted","controls","media","referrerpolicy","data-pswp-src",...SnagPageImages.attributes]};
+        const mediaEvents = ["load","loadeddata","loadedmetadata","durationchange","resize","emptied","playing","pause","ended","volumechange","encrypted"];
         function mediaEvent(event) {
             const node = event.target;
             if (event.type==='load' && node.matches?.('link[rel~="stylesheet"]')) { backgroundImages.invalidate(node.getRootNode()); queue(); return; }
@@ -589,6 +644,18 @@
         }
         function listenMedia(root) {
             for (const event of mediaEvents) root.addEventListener(event,mediaEvent,{capture:true,signal:life.signal});
+            root.addEventListener('transitionend',visibilityTransition,{capture:true,signal:life.signal});
+            for (const event of ['pointerover','pointerout']) root.addEventListener(event,hoverVisibility,{capture:true,signal:life.signal});
+        }
+        function visibilityTransition(event) {
+            if (streamAncestors.has(event.target) && ['opacity','visibility','display'].includes(event.propertyName)) queue();
+        }
+        function hoverVisibility(event) {
+            // Only elements entered or left can have changed their :hover state.
+            if (!streamAncestors.has(document.documentElement)) return;
+            for (let node = event.target; node?.nodeType === 1 && !node.contains(event.relatedTarget); node = composedParent(node)) {
+                if (streamAncestors.has(node)) { queue(); return; }
+            }
         }
         function observeShadow(root) {
             backgroundImages.dirty.add(root);
@@ -602,6 +669,8 @@
                 while (scope?.mode === "open" && depth <= 6) { depth++; scope = scope.host.getRootNode(); }
                 if (scope === document && depth <= 6 && root.host.isConnected) { shadowRoots.set(root,depth); continue; }
                 for (const event of mediaEvents) root.removeEventListener(event,mediaEvent,true);
+                root.removeEventListener('transitionend',visibilityTransition,true);
+                for (const event of ['pointerover','pointerout']) root.removeEventListener(event,hoverVisibility,true);
                 shadowRoots.delete(root);
                 pruned = true;
             }
@@ -621,12 +690,13 @@
             for (const change of changes) {
                 if (change.type === 'characterData') {
                     const anchor = change.target.parentElement?.closest('a[href]');
-                    if (relevantAnchor(anchor)) changed = true;
+                    if (relevantAnchor(anchor) || change.target.parentElement?.closest('figcaption,title')) changed = true;
                     continue;
                 }
                 if (change.type === "attributes") {
                     if (!change.target.isConnected || change.target.hasAttribute('data-snag-outline')) continue;
                     const attr=change.attributeName;
+                    if (streamAncestors.has(change.target) && ['class','style','hidden','href','id'].includes(attr)) changed = true;
                     if (['class','style','id'].includes(attr)) {
                         if (backgroundImages.attribute(change.target,attr,change.oldValue)) checkBackgrounds=true;
                         if (attr==='class' && SnagPageImages.uiHint(change.oldValue)!==SnagPageImages.uiHint(change.target.getAttribute('class')) &&
@@ -646,7 +716,7 @@
                     backgroundImages.invalidate(parent); changed=true;
                 }
                 const anchor = change.target.closest?.('a[href]');
-                if (relevantAnchor(anchor)) changed = true;
+                if (relevantAnchor(anchor) || change.target.closest?.('figcaption,title')) changed = true;
                 let inserted=false;
                 for (const node of change.addedNodes) if (node.nodeType === 1 && node.isConnected) {
                     if (!node.hasAttribute('data-snag-outline')) {
@@ -822,6 +892,13 @@
         }, { capture:true, signal:life.signal });
 
         port.onMessage.addListener(message => {
+            if (message.type === "clipTime") {
+                const node = nodes.get(message.id);
+                const linked = node?.isConnected && ["video","audio"].includes(node.localName) && node.localName === message.kind &&
+                    node.readyState >= 1 && node.duration !== Infinity && !node.mediaKeys &&
+                    (!message.page || videoPage() === message.page) && webUrl(node.currentSrc || node.getAttribute("src"),true) === message.current;
+                port.postMessage({type:"clipTime",request:message.request,time:linked && Number.isFinite(node.currentTime) ? node.currentTime : null});
+            }
             if (message.type === "inspectLeaf") {
                 const {url,playlist,range} = message;
                 const node = nodes.get(message.id);
@@ -859,7 +936,7 @@
                     }
                 };
                 read().catch(() => "").then(text => {
-                    if (!life.signal.aborted) port.postMessage({type:"playlistText",url,text,retryable});
+                    if (!life.signal.aborted) port.postMessage({type:message.request ? "clipPlaylist" : "playlistText",request:message.request,url,text,retryable});
                 });
             }
             if (message.type === "videoContext") {

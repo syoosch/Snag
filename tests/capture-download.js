@@ -2,11 +2,21 @@
 
 const assert = require('node:assert/strict');
 const { launch, serve, send, html, fixture, test, until } = require('./lib/harness');
+const { png } = require('./lib/images');
 
 test('本地网页抓取与保存', async (t) => {
+    const image = png(320,240,91);
     const site = await serve((req, res, url) => {
         if (url.pathname === '/watch') {
             return html(res, '<video controls src="/video.mp4"></video>');
+        }
+        if (url.pathname === '/media/number-013') {
+            send(req,res,image,'image/png',{'Content-Disposition':'inline; filename="Art &amp; 013.jpg"'});
+            return true;
+        }
+        if (url.pathname === '/misleading.jpg') {
+            send(req,res,Buffer.from('%PDF-1.4\n%%EOF'),'application/pdf',{'Content-Disposition':'inline; filename="server.pdf"'});
+            return true;
         }
         if (url.pathname === '/playlist') {
             const manifest = '#EXTM3U\n#EXT-X-TARGETDURATION:1\n#EXTINF:1,\nsegment.ts\n#EXT-X-ENDLIST\n';
@@ -45,6 +55,36 @@ test('本地网页抓取与保存', async (t) => {
     const saved = await browser.download(before);
     assert.ok(saved, '点下载后没有生成文件');
     t.check('从列表保存的 MP4 与测试视频逐字节一致', saved.equals(fixture('video.mp4')));
+    await page.eval(`(async () => { const img=new Image(); img.src='/media/number-013'; await img.decode(); return true; })()`);
+    const imageName = 'Art &amp; 013.png';
+    const titleText = (session,selector) => session.eval(`Array.from(document.querySelectorAll(${JSON.stringify(selector)}),n=>n.textContent)`);
+    assert.ok(await until(async ()=>(await titleText(popup,'#mediaList .name')).includes(imageName)));
+    const preview = await browser.open(browser.url('preview.html?tabId='+tabId));
+    assert.ok(await until(async ()=>(await titleText(preview,'.file-name')).includes(imageName)));
+    const prior = browser.files();
+    await preview.eval(`Array.from(document.querySelectorAll('.file-item')).find(n=>n.querySelector('.file-name').textContent===${JSON.stringify(imageName)}).querySelector('.download').click()`);
+    assert.deepEqual(await browser.download(prior),image);
+    assert.ok(browser.files().includes(imageName));
+    t.check('经典列表和预览页按响应头显示图片名，预览下载保留字面 &amp; 及正确 PNG 扩展名',true);
+    // Observe the original filename submitted by automatic capture before Chromium applies its own MIME corrections.
+    await browser.sw.eval(`G.featAutoDownTabId.add(${tabId});
+        const saveOriginal = chrome.downloads.download;
+        chrome.downloads.download = (options,...args) => {
+            if (options.url.endsWith('/misleading.jpg')) globalThis.autoPdfName=options.filename;
+            return saveOriginal(options,...args);
+        };`);
+    try {
+        await page.eval("fetch('/misleading.jpg').then(r=>r.arrayBuffer()).then(()=>true)");
+        const submitted = await until(()=>browser.sw.eval('globalThis.autoPdfName'));
+        assert.equal(submitted?.split('/').pop(),'misleading.jpg');
+        assert.ok(await until(async ()=>(await titleText(popup,'#mediaList .name')).includes('misleading.jpg')));
+        assert.ok(await until(async ()=>(await titleText(preview,'.file-name')).includes('misleading.jpg')));
+        assert.equal(await popup.eval(`[...allData.get(true).values()].find(r=>r.url.endsWith('/misleading.jpg')).downFileName`),'misleading.jpg');
+    } finally {
+        await browser.sw.eval(`chrome.downloads.download=saveOriginal; G.featAutoDownTabId.delete(${tabId})`);
+        await preview.close();
+    }
+    t.check('网址以 JPG 结尾但响应为 PDF 时，自动下载与经典列表及预览页都沿用原文件命名',true);
     await page.eval(`localStorage.setItem('CatCatchCatch_selector','title');
         window.beforeCaptureToString = Function.prototype.toString;
         window.beforeCaptureHTML = Object.getOwnPropertyDescriptor(Element.prototype,'innerHTML').set`);

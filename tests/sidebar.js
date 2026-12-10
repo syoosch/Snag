@@ -2,6 +2,7 @@
 
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
+const path = require('node:path');
 const { launch, serve, send, html, fixture, test, until } = require('./lib/harness');
 
 test('新版侧栏：识别、预览、点选、定位与下载', async t => {
@@ -69,6 +70,7 @@ test('新版侧栏：识别、预览、点选、定位与下载', async t => {
     await page.eval("Promise.all(['/guide','/playlist','/loose.m4s','/c.mp4'].map(url => fetch(url).then(r => r.arrayBuffer())))");
     const panel = await browser.open(browser.url('sidebar.html?tabId=' + tabId),460);
     const row = name => `Array.from(document.querySelectorAll('.resource')).find(node => node.querySelector('h3').textContent === ${JSON.stringify(name)})`;
+    const imageRow = pathname => `[...rows.values()].find(r=>r.group.kind==='image' && r.group.tracks.some(t=>new URL(t.record.url).pathname===${JSON.stringify(pathname)}))?.node`;
     const wait = async (expression, detail) => {
         const ok = await until(() => panel.eval(expression));
         assert.ok(ok, detail + ' | ' + (await panel.eval('document.body.innerText')).slice(0,1000) + ' | ' + panel.errors.join(','));
@@ -188,7 +190,7 @@ test('新版侧栏：识别、预览、点选、定位与下载', async t => {
     t.check('切换版本后实际保存的是选中版本的内容',true);
     await filter('all');
     await panel.eval('$id("multi").click()');
-    for (const name of ['Second movie','Lake photo','Frame image']) await panel.eval(row(name)+'.querySelector(".check").click()');
+    for (const name of ['Second movie','Lake photo.png','frame-photo.png']) await panel.eval(row(name)+'.querySelector(".check").click()');
     await panel.eval('document.querySelector("#cards [data-kind=audio] .check").click()');
     const copied = await panel.eval(`(async () => {
         const copy = $id('copy-selected'), clipboard = navigator.clipboard;
@@ -202,18 +204,18 @@ test('新版侧栏：识别、预览、点选、定位与下载', async t => {
     await panel.eval('$id("multi").click()');
     t.check('多选「复制链接」将所选视频版本、音频和两张图片的资源地址逐行交给剪贴板',true);
     await selectFromPage('#photo');
-    await wait(`!document.querySelector('#selection-tools').hidden && !!${row('Lake photo')} && document.querySelector('[data-filter=image]').getAttribute('aria-pressed')==='true'`,'picked photo across filters');
+    await wait(`!document.querySelector('#selection-tools').hidden && !!${row('Lake photo.png')} && document.querySelector('[data-filter=image]').getAttribute('aria-pressed')==='true'`,'picked photo across filters');
     const beforePhoto = browser.files();
-    await panel.eval(`${row('Lake photo')}.querySelector('.download').click()`);
+    await panel.eval(`${row('Lake photo.png')}.querySelector('.download').click()`);
     assert.deepEqual(await browser.download(beforePhoto,10000),picture);
-    assert.ok(browser.files().some(name => name === 'photo.png'),'file without suffix must open as PNG');
-    await wait(`${row('Lake photo')}?.querySelector('.format-label').textContent===i18n.sideSavedFormat`,'saved image receipt');
-    assert.ok(await panel.eval(`${row('Lake photo')}?.querySelector('.file-format').textContent==='PNG' &&
-        ${row('Lake photo')}?.querySelector('.file-size').textContent===bytes(${picture.length}) && ${row('Lake photo')}?.querySelector('.codec-field').hidden`));
+    assert.ok(browser.files().some(name => name === 'Lake photo.png'),'file without suffix must open as PNG');
+    await wait(`${row('Lake photo.png')}?.querySelector('.format-label').textContent===i18n.sideSavedFormat`,'saved image receipt');
+    assert.ok(await panel.eval(`${row('Lake photo.png')}?.querySelector('.file-format').textContent==='PNG' &&
+        ${row('Lake photo.png')}?.querySelector('.file-size').textContent===bytes(${picture.length}) && ${row('Lake photo.png')}?.querySelector('.codec-field').hidden`));
     t.check('点选无后缀图片会切换筛选，并保存正确的 PNG 内容',true);
     await filter('image');
-    await wait(`!!${row('Frame image')} && !${row('Frame image')}.querySelector('.locate').disabled`,'iframe match');
-    await panel.eval(`${row('Frame image')}.querySelector('.locate').click()`);
+    await wait(`!!${imageRow('/frame-photo')} && !${imageRow('/frame-photo')}.querySelector('.locate').disabled`,'iframe match');
+    await panel.eval(`${imageRow('/frame-photo')}.querySelector('.locate').click()`);
     const frameTree = await page.send('Page.getFrameTree');
     const frameId = frameTree.frameTree.childFrames[0].frame.id;
     const { executionContextId } = await page.send('Page.createIsolatedWorld',{ frameId,worldName:'sidebar-test' });
@@ -233,9 +235,9 @@ test('新版侧栏：识别、预览、点选、定位与下载', async t => {
     }));
     t.check('多选只下载当前筛选的两张图片',true);
     await page.eval("(() => {const img=new Image();img.alt='Original page required';img.src='/protected.png';document.body.append(img);})()");
-    await wait(`!!${row('Original page required')}`,'image with a site referer');
+    await wait(`!!${row('protected.png')}`,'image with a site referer');
     const beforeProtected = browser.files();
-    await panel.eval(`${row('Original page required')}.querySelector('.download').click()`);
+    await panel.eval(`${row('protected.png')}.querySelector('.download').click()`);
     assert.deepEqual(await browser.download(beforeProtected,15000),picture);
     t.check('需原网页来源的图片可交由内置下载器保存',true);
     await filter('audio');
@@ -307,7 +309,7 @@ test('新版侧栏：识别、预览、点选、定位与下载', async t => {
     t.check('按 Esc 退出点选',true);
     await page.send('Page.navigate',{ url:site.origin+'/next' });
     await filter('image');
-    await wait(`!!${row('Next page photo')} && !${row('Lake photo')}`,'navigated to next page');
+    await wait(`!!${row('Next page photo.png')} && !${row('Lake photo.png')}`,'navigated to next page');
     t.check('原标签页导航后清理旧列表并重新定位',true);
     await browser.sw.eval("chrome.storage.sync.set({enable:false})");
     await wait("!loading && !enabled && document.querySelector('#rescan').disabled", 'scan disabled while capture is paused');
@@ -319,33 +321,33 @@ test('新版侧栏：识别、预览、点选、定位与下载', async t => {
     await wait("!loading && enabled && !document.querySelector('#pick').disabled",'resumed');
     assert.ok(!(await browser.sw.eval(`(cacheData[${tabId}] || []).some(item=>item.url.includes('preloaded'))`)));
     await selectFromPage('#preloaded');
-    await wait(`!!${row('Earlier image')}`,'direct file from an existing page');
+    await wait(`!!${imageRow('/old-image')}`,'direct file from an existing page');
     const beforeDirect = browser.files();
-    await panel.eval(`${row('Earlier image')}.querySelector('.download').click()`);
+    await panel.eval(`${imageRow('/old-image')}.querySelector('.download').click()`);
     assert.deepEqual(await browser.download(beforeDirect,10000),picture);
     t.check('安装前已加载的直链图片也可手动点选并保存',true);
     await panel.eval("document.querySelector('#back').click()");
     await filter('image');
-    await wait(`!!${row('Next page photo')} && !${row('Earlier image')} && !${row('Frame image')}`, 'missed items should require a rescan');
-    await panel.eval(`${row('Next page photo')}.querySelector('.toggle-details').click(); document.querySelector('#multi').click(); ${row('Next page photo')}.querySelector('.check').click()`);
+    await wait(`!!${row('Next page photo.png')} && !${imageRow('/old-image')} && !${imageRow('/frame-photo')}`, 'missed items should require a rescan');
+    await panel.eval(`${row('Next page photo.png')}.querySelector('.toggle-details').click(); document.querySelector('#multi').click(); ${row('Next page photo.png')}.querySelector('.check').click()`);
     const pageStart = await page.eval('performance.timeOrigin');
     const streamRequests = () => site.log.filter(request => request.path === '/loose.m4s?before-capture').length;
     const requestsBeforeScan = streamRequests();
     await panel.eval("document.querySelector('#rescan').click()");
-    await wait(`!!${row('Earlier image')} && !!${row('Frame image')} && document.querySelector('#rescan').textContent===i18n.sideScanned`, 'rescan found files in both frames');
+    await wait(`!!${imageRow('/old-image')} && !!${imageRow('/frame-photo')} && document.querySelector('#rescan').textContent===i18n.sideScanned`, 'rescan found files in both frames');
     t.check('刷新抓取补回当前页和内嵌页已加载的图片，同时保留筛选、详情和勾选',
-        await panel.eval(`document.querySelector('[data-filter=image]').getAttribute('aria-pressed')==='true' && ${row('Next page photo')}.querySelector('.check').checked && !${row('Next page photo')}.querySelector('.details').hidden`));
+        await panel.eval(`document.querySelector('[data-filter=image]').getAttribute('aria-pressed')==='true' && ${row('Next page photo.png')}.querySelector('.check').checked && !${row('Next page photo.png')}.querySelector('.details').hidden`));
     assert.equal(await page.eval('performance.timeOrigin'),pageStart);
     assert.ok(await page.eval("!document.querySelector('#playing').paused"));
     assert.equal(streamRequests(),requestsBeforeScan);
     t.check('普通刷新抓取不重载网页，不打断播放，也不重取视频分片',true);
     await panel.eval("document.querySelector('#rescan').click()");
     await wait("document.querySelector('#rescan').textContent===i18n.sideScanned", 'repeat rescan');
-    t.check('重复抓取不会重复添加卡片',await panel.eval("Array.from(document.querySelectorAll('.resource h3')).filter(el=>el.textContent==='Earlier image').length===1"));
+    t.check('重复抓取不会重复添加卡片',await panel.eval("[...rows.values()].filter(r=>r.group.tracks.some(t=>new URL(t.record.url).pathname==='/old-image')).length===1"));
     const previousDownloads = await browser.sw.eval("chrome.downloads.search({}).then(items=>items.map(item=>item.id))");
-    await panel.eval(`${row('Earlier image')}.querySelector('.download').click()`);
+    await panel.eval(`${imageRow('/old-image')}.querySelector('.download').click()`);
     const recovered = await until(async () => (await browser.sw.eval("chrome.downloads.search({state:'complete'})"))
-        .find(item => !previousDownloads.includes(item.id) && item.url.endsWith('/old-image?preloaded')));
+        .find(item => !previousDownloads.includes(item.id) && /^old-image(?: \(\d+\))?\.png$/.test(path.basename(item.filename))));
     assert.ok(recovered, 'download of recovered image should complete');
     assert.deepEqual(fs.readFileSync(recovered.filename),picture);
     t.check('补抓的图片能保存，内容与原图一致',true);
@@ -363,8 +365,8 @@ test('新版侧栏：识别、预览、点选、定位与下载', async t => {
     await browser.sw.eval(`chrome.tabs.update(${tabId},{active:true})`);
     assert.ok(await until(()=>native.eval("!!document.querySelector('[data-filter=image]') && document.querySelector('#pick')?.disabled===false")),'native panel readiness: ' + (await native.eval("document.body?.innerText")) + native.errors.join(','));
     await native.eval("document.querySelector('[data-filter=image]').click()");
-    assert.ok(await until(()=>native.eval(`!!${row('Next page photo')}`)),'native sidebar did not bind to active tab');
-    assert.ok(await until(()=>native.eval(`!!${row('Earlier image')}`)),'last rescan should survive reopening the sidebar');
+    assert.ok(await until(()=>native.eval(`!!${row('Next page photo.png')}`)),'native sidebar did not bind to active tab');
+    assert.ok(await until(()=>native.eval(`!!${imageRow('/old-image')}`)),'last rescan should survive reopening the sidebar');
     const other = await browser.open(site.origin+'/watch?other');
     await until(()=>other.eval("document.querySelector('#first')?.readyState>0"));
     await native.eval("document.querySelector('[data-filter=video]').click()");
@@ -381,7 +383,7 @@ test('新版侧栏：识别、预览、点选、定位与下载', async t => {
     await panel.eval("document.querySelector('#reload-page').click()");
     assert.ok(await until(async () => (await page.eval('performance.timeOrigin')) !== pageStart && await page.eval("document.readyState==='complete'")));
     await filter('image');
-    await wait(`!!${row('Next page photo')} && !${row('Earlier image')}`, 'full reload clears old document discoveries');
+    await wait(`!!${row('Next page photo.png')} && !${imageRow('/old-image')}`, 'full reload clears old document discoveries');
     t.check('手动选择刷新网页时只重载侧栏指向的网页',await other.eval('performance.timeOrigin')===otherStart);
     const newTab = await browser.sw.eval('chrome.tabs.create({}).then(tab=>tab.id)');
     assert.ok(await until(()=>native.eval('tabId==='+newTab+' && !loading && !availableTab && !$id("empty").getClientRects().length && !$id("status").textContent')));

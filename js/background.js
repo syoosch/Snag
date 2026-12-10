@@ -1,4 +1,4 @@
-importScripts("/js/polyfill.js", "/js/function.js", "/js/templates.js", "/js/init.js", "/js/media-bridge.js", "/js/local-stream.js", "/js/media-formats.js", "/js/download-history.js");
+importScripts("/js/polyfill.js", "/js/function.js", "/js/templates.js", "/js/init.js", "/js/media-bridge.js", "/js/local-stream.js", "/js/media-formats.js", "/js/image-sources.js", "/js/download-history.js");
 SnagStream.sweep().catch(console.warn);
 
 // Service Worker 5分钟后会强制终止扩展
@@ -187,9 +187,12 @@ function findMedia(data, isRegex = false, filter = false, timer = false) {
         }
         //查找附件
         if (!filter && data.header?.attachment != undefined) {
-            const res = data.header.attachment.match(reFilename);
-            if (res && res[1]) {
-                [name, ext] = fileNameParse(decodeURIComponent(res[1]));
+            const declared = SnagImageSources.dispositionName(data.header.attachment);
+            const imageHeader = SnagImageSources.isImage(data.header.type,SnagFormat.extension({name:declared}));
+            const filename = imageHeader ? declared :
+                decodeURIComponent(data.header.attachment.match(reFilename)?.[1] || "");
+            if (filename) {
+                [name, ext] = fileNameParse(filename);
                 filter = CheckExtension(ext, 0);
                 if (filter == "break") { return; }
             }
@@ -242,6 +245,7 @@ function findMedia(data, isRegex = false, filter = false, timer = false) {
             url: data.url,
             size: data.header?.size,
             responseSize: data.statusCode === 206 ? data.header?.responseSize || 0 : undefined,
+            liveStream: data.header?.icy && !data.header?.size || undefined,
             ext: ext,
             type: data.mime ?? data.header?.type,
             codecs: data.header?.codecs,
@@ -265,6 +269,10 @@ function findMedia(data, isRegex = false, filter = false, timer = false) {
         // 正则匹配的备注扩展
         if (data.extraExt) {
             info.ext = data.extraExt;
+        }
+        const imageFile = SnagImageSources.isImage(data.header?.type || info.type,info.ext);
+        if (data.header?.attachment && imageFile) {
+            info.imageResponseName = SnagImageSources.dispositionName(data.header.attachment);
         }
         // 不存在 initiator 和 referer 使用web url代替initiator
         if (info.initiator == undefined || info.initiator == "null") {
@@ -295,11 +303,14 @@ function findMedia(data, isRegex = false, filter = false, timer = false) {
             if (G.featAutoDownTabId.size > 0 && G.featAutoDownTabId.has(info.tabId) && chrome.downloads?.State) {
                 try {
                     const downDir = (info.title == "NULL" ? i18n.extensionName : stringModify(info.title)) + "/";
-                    let fileName = isEmpty(info.name) ? stringModify(info.title) + '.' + info.ext : decodeURIComponent(stringModify(info.name));
+                    let fileName;
                     if (G.TitleName) {
                         fileName = filterFileName(templates(G.downFileName, info));
+                    } else if (imageFile) {
+                        fileName = downDir + SnagImageSources.filename({url:info.url,serverName:info.imageResponseName,
+                            type:info.type,ext:info.ext,pageTitle:info.title,fallback:i18n.sideImages});
                     } else {
-                        fileName = downDir + fileName;
+                        fileName = downDir + (isEmpty(info.name) ? stringModify(info.title) + '.' + info.ext : decodeURIComponent(stringModify(info.name)));
                     }
                     chrome.downloads.download({
                         url: info.url,
@@ -959,6 +970,8 @@ function getResponseHeadersValue(data) {
             header.type = item.value.split(";")[0].trim().toLowerCase();
             const codecs = /;\s*codecs\s*=\s*(?:"([^"]*)"|'([^']*)'|([^;]+))/i.exec(item.value);
             if (codecs) header.codecs = (codecs[1] ?? codecs[2] ?? codecs[3]).trim();
+        } else if (item.name === "icy-metaint" || item.name === "icy-name") {
+            header.icy = true;
         } else if (item.name == "content-disposition") {
             header.attachment = item.value;
         } else if (item.name == "content-range") {

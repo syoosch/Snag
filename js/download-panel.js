@@ -31,6 +31,7 @@
         }
     }
     function transferred(job) {
+        if (job.clip && activeJob(job)) return progressLabel(job);
         if (job.state === 'paused') return [i18n.batchPaused,bytes(job.bytes)].filter(Boolean).join(' · ');
         if (job.state === 'downloading' && job.totalParts)
             return [progressLabel(job),bytes(job.bytes)].filter(Boolean).join(' · ');

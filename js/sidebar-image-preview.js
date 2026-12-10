@@ -14,7 +14,8 @@ function imageFiles(group) {
         const headers = captured ? {...record.requestHeaders} : {};
         delete headers.referer;
         if (allowed) headers.referer = same && observedRef || allowed;
-        return {url,kind:'image',headers,size:captured?.image.size || 0,upgrade:!captured};
+        return {url,kind:'image',headers,size:captured?.image.size || 0,upgrade:!captured,
+            serverName:captured?.record.imageResponseName};
     });
 }
 async function eligibleImageFiles(group) {
@@ -64,12 +65,12 @@ function imagePreview(img,group,original=false,report) {
         for (const file of original ? sources : [known]) {
             if (life.signal.aborted || !file) return;
             try {
-                const blob=await previewBytes(file,life.signal);
+                const {blob,responseUrl,serverName}=await previewBytes(file,life.signal);
                 const type=SnagFormat.imageMime(new Uint8Array(await blob.slice(0,512).arrayBuffer())) || blob.type;
                 if (life.signal.aborted) return;
                 if (objectUrl) URL.revokeObjectURL(objectUrl);
                 objectUrl=URL.createObjectURL(type===blob.type ? blob : blob.slice(0,blob.size,type));
-                await display(objectUrl,file.url,{type,size:blob.size,protectedPreview:!original});
+                await display(objectUrl,file.url,{type,size:blob.size,protectedPreview:!original,responseUrl,serverName});
                 return;
             } catch { /* Try the best observed file if the candidate cannot be displayed. */ }
         }

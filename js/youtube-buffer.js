@@ -20,13 +20,14 @@
     };
     function reset(track) {
         pendingBytes -= track.queued;
-        Object.assign(track,{serial:++serial,queue:[],queued:0,offset:0,frontier:0,init:false,header:null,gap:false});
+        Object.assign(track,{serial:++serial,queue:[],queued:0,offset:0,frontier:0,firstStart:null,
+            clockShift:null,clockChanged:false,init:false,header:null,gap:false});
     }
     function initSegment(data) {
         return data.length >= 8 && ((data[0] === 0x1a && data[1] === 0x45 && data[2] === 0xdf && data[3] === 0xa3) ||
             String.fromCharCode(...data.subarray(4,8)) === 'ftyp');
     }
-    function appended(track,bytes) {
+    function appended(track,bytes,clockShift) {
         if (!needed(track.kind)) return;
         if (initSegment(bytes)) {
             // Repeated identical initialization is common at an adaptation boundary.
@@ -49,6 +50,11 @@
         pendingBytes += bytes.length;
         try {
             const ranges = track.buffer.buffered;
+            if (ranges.length) {
+                if (!Number.isFinite(clockShift) || track.clockShift != null && track.clockShift !== clockShift) track.clockChanged = true;
+                track.clockShift = clockShift;
+                if (track.firstStart === null) track.firstStart = track.frontier = ranges.start(0);
+            }
             for (let i = 0; i < ranges.length; i++) {
                 if (ranges.start(i) > track.frontier + 0.12) { track.gap = true; break; }
                 track.frontier = Math.max(track.frontier,ranges.end(i));
@@ -74,6 +80,7 @@
         const view = ArrayBuffer.isView(data) ? new Uint8Array(data.buffer,data.byteOffset,data.byteLength) : new Uint8Array(data);
         if (view.byteLength > maxPending) { fatal = 'mediaSegmentIncomplete'; return append.call(this,data); }
         const bytes = view.slice();
+        const clockShift = this.mode === 'segments' ? this.timestampOffset : null;
         const result = append.call(this,data);
         let failed = false;
         const failure = () => { failed = true; };
@@ -81,7 +88,7 @@
         this.addEventListener('abort',failure,{once:true});
         this.addEventListener('updateend',() => {
             this.removeEventListener('error',failure); this.removeEventListener('abort',failure);
-            if (!failed && !player?.matches('.ad-showing,.ad-interrupting')) appended(track,bytes);
+            if (!failed && !player?.matches('.ad-showing,.ad-interrupting')) appended(track,bytes,clockShift);
         },{once:true});
         return result;
     };
@@ -175,7 +182,11 @@
         // A quality switch or resume position can leave the first seconds in a different
         // representation. Let the normal player start a fresh run at the requested tier.
         const wrongSize = mode !== 'audio' && video.videoWidth && Math.min(video.videoWidth,video.videoHeight) !== quality.height;
-        if (tracks.some(t=>t.gap) || wrongSize && video.currentTime > 1 && Date.now()-pinnedAt > 1200) {
+        // A late audio start before the requested cut has no bearing on coverage
+        // of that interval. Internal gaps and a missing leading picture still matter.
+        const gap = tracks.some(t=>t.gap || t.firstStart>0.12 && !(t.kind==='audio' && quality.clipStart>=t.firstStart) ||
+            quality.clipStart!=null && t.clockChanged);
+        if (gap || wrongSize && video.currentTime > 1 && Date.now()-pinnedAt > 1200) {
             if (!restarted && player.loadVideoById) {
                 restarted = true;
                 menuStep = 0;
@@ -193,7 +204,7 @@
         const tolerance = Math.min(0.12,video.duration*0.05);
         if (frontier >= video.duration - tolerance && tracks.every(t=>!t.buffer.updating) &&
             (source.readyState === 'ended' || video.ended || frontier >= video.duration-0.025)) {
-            return {...result,done:true};
+            return {...result,done:true,...(quality.clipStart!=null && {clockShifts:tracks.map(t=>t.clockShift)})};
         }
         if (source.readyState === 'ended' && tracks.every(t=>!t.buffer.updating)) return {error:'mediaSegmentIncomplete'};
         // All bytes up to frontier are already in the job. Seek inside that buffer to

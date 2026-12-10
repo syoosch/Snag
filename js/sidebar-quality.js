@@ -152,7 +152,7 @@ async function selectTier(row,key) {
     render();
     try {
         const [reply] = await chrome.scripting.executeScript({target:{tabId:id,frameIds:[0]},world:"MAIN",
-            func:SnagBili.requestQuality,args:[cid,episodeId || "",tier.id,group.info.route]});
+            func:SnagBili.requestQuality,args:[cid,episodeId || "",tier.id,group.info.route,SnagBili.fallbackSelector]});
         if (!current() || !state || frames.get(0) !== state) return;
         const sources = SnagBili.playingTracks(reply?.result,cid,tier.id);
         const file = sources.find(source => source.kind === "video");

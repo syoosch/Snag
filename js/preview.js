@@ -459,9 +459,10 @@ class FilePreview {
         item.html = document.createElement('div');
         item.html.setAttribute('data-index', index);
         item.html.className = 'file-item';
+        const name = item.imageFilename ? item.imageFilename.replaceAll('&','&amp;') : item.name;
         item.html.innerHTML = `
             <div class="file-title ${this.showTitle ? "" : "hide"}">${item.title}</div>
-            <button type="button" class="file-name" aria-pressed="false">${item.group && G.showGroup ? `[${item.group}] ` : ""}${item.name}</button>
+            <button type="button" class="file-name" aria-pressed="false">${item.group && G.showGroup ? `[${item.group}] ` : ""}${name}</button>
             <div class="preview-container">
                 <img src="${item.favIconUrl || 'img/icon.png'}" class="preview-image icon">
             </div>
@@ -616,16 +617,26 @@ class FilePreview {
      * @param {Object} data 数据
      */
     trimData(data) {
+        const imageName = capturedImageFilename(data);
         data._title = data.title;
         data.title = stringModify(data.title);
 
-        data.name = isEmpty(data.name) ? data.title + '.' + data.ext : decodeURIComponent(stringModify(data.name));
+        if (imageName && !G.TitleName) {
+            data.imageFilename = data.name = imageName;
+        } else if (isEmpty(data.name)) {
+            data.name = data.title + '.' + data.ext;
+        } else {
+            data.name = stringModify(data.name);
+            try { data.name = decodeURIComponent(data.name); }
+            catch (error) { if (!imageName) throw error; } // An image URL can contain a literal percent.
+        }
 
         Object.defineProperty(data, "pageDOM", {
             get: () => { return this.sourcePageDOM; }
         });
         Object.defineProperty(data, "downFileName", {
             get() {
+                if (imageName && !G.TitleName) return imageName;
                 let downFileName = G.TitleName ? templates(G.downFileName, data) : data.name;
                 downFileName = filterFileName(downFileName);
                 if (isEmpty(downFileName)) {

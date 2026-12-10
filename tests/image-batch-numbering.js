@@ -4,13 +4,13 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const {launch,serve,html,send,test,until} = require('./lib/harness');
-const {call,check,click,host,input,panel} = require('./lib/bili-batch');
+const {call,check,checkAllHistory,click,host,input,panel} = require('./lib/bili-batch');
 const {png} = require('./lib/images');
 
 test('图片批次的网页顺序编号、真实扩展名和重试',async t => {
     const first = png(240,180,10), last = png(640,480,60);
     const files = {'/first.jpg':first,'/middle.png':png(300,200,30),'/last.gif':last};
-    let failLast = false;
+    let failLast = false, middleName;
     const site = await serve((req,res,url) => {
         if (url.pathname === '/gallery') return html(res,'<a href="/missing.png"><img alt="First" src="/first.jpg"></a>'+
             '<img alt="Middle" src="/middle.png"><img alt="Last" src="/last.gif">');
@@ -18,7 +18,10 @@ test('图片批次的网页顺序编号、真实扩展名和重试',async t => {
         if (url.pathname === '/missing.png' || url.pathname === '/last.gif' && failLast) {
             res.writeHead(404);res.end();return true;
         }
-        if (files[url.pathname]) {send(req,res,files[url.pathname],'image/png');return true;}
+        if (files[url.pathname]) {
+            const headers = url.pathname === '/middle.png' && middleName ? {'Content-Disposition':'inline; filename="'+middleName+'"'} : {};
+            send(req,res,files[url.pathname],'image/png',headers); return true;
+        }
     });
     t.defer(site.close);
     const b = await launch({offline:true});
@@ -50,7 +53,7 @@ test('图片批次的网页顺序编号、真实扩展名和重试',async t => {
     await click(p,'image-folder');
     await click(p,'image-number');
     await input(p,'image-sort','pixels','change');
-    await check(p,'$id("cards").firstElementChild.querySelector("h3").textContent==="Last"');
+    await check(p,'[...rows.values()].some(r=>r.node===$id("cards").firstElementChild && r.group.tracks[0].record.url.endsWith("/last.gif"))');
     const dir = path.join(b.downloads,'Snag test');
     failLast = true;
     await click(p,'save-selected');
@@ -62,11 +65,15 @@ test('图片批次的网页顺序编号、真实扩展名和重试',async t => {
     assert.deepEqual(fs.readdirSync(dir),['001 - site-first.png']);
     t.check('反向勾选后按像素排序，文件仍按网页顺序从 001 连续编号；原图失败沿用号码和实际 PNG 后缀',true);
 
-    // Recreate the short-lived media host so that retry reads its saved request from IndexedDB.
+    // The browser can finish writing 001 before the host reports it as done.
+    // Restart only once both outcomes and the retry are visible in the history journal.
+    await check(p,`chrome.runtime.sendMessage({downloadHistory:'list'}).then(rows=>rows.some(batch=>
+        batch.kind==='images' && batch.state==='failed' && batch.rows.length===2 &&
+        batch.rows[0].state==='done' && batch.rows[1].state==='failed' && batch.rows[1].retryStored))`);
     await b.sw.eval('chrome.offscreen.closeDocument()');
     failLast = false;
     await click(p,'downloads-toggle');
-    await check(p,'!!document.querySelector("#downloads-history [data-kind=images][data-state=failed] summary")');
+    await checkAllHistory(p,'!!document.querySelector("#downloads-history [data-kind=images][data-state=failed] summary")');
     await p.eval('document.querySelector("#downloads-history [data-kind=images][data-state=failed] summary").click()');
     await check(p,'!!document.querySelector("[data-action=retry-failed]")');
     await p.eval('document.querySelector("[data-action=retry-failed]").click()');
@@ -106,4 +113,30 @@ test('图片批次的网页顺序编号、真实扩展名和重试',async t => {
     assert.ok(await until(()=>fs.existsSync(path.join(mixed,'site-first.png')) && fs.existsSync(path.join(mixed,'site-guide.pdf'))));
     assert.deepEqual(fs.readdirSync(mixed).sort(),['site-first.png','site-guide.pdf']);
     t.check('混选图片与 PDF 时，先前已勾选的编号选项隐藏且不影响文件名',true);
+
+    // Fail at the destination after the response name is known; a fresh host can only use the persisted retry.
+    const activeHost = (await b.targets()).find(target=>target.url===b.url('media-host.html'));
+    const failing = await b.attach(activeHost.targetId,false);
+    await failing.eval('save=async () => { throw new Error("mediaSaveFailed"); }');
+    await p.eval('chrome.storage.sync.set({TitleName:false})');
+    await check(p,'!G.TitleName');
+    middleName = 'accepted-name.jpg';
+    const batch = await call(p,async () => {
+        const imageBatch = crypto.randomUUID();
+        const image = groups.find(g=>g.kind==='image' && choice(g).record.url.endsWith('/middle.png'));
+        await mediaCommand('imageBatchStart',{request:{imageBatch,tabId,windowId,sourceUrl:sourcePageUrl,
+            items:imageBatchItems([image],true),destination:{path:'Retry'}}});
+        return imageBatch;
+    });
+    const child = await until(()=>call(failing,batch=>[...jobs.values()].find(j=>j.imageBatch===batch && j.state==='failed' && j.retryStored)?.id,batch));
+    assert.ok(child);
+    assert.equal(await call(failing,id=>jobs.get(id).title,child),'001 - accepted-name.png');
+    await b.sw.eval('chrome.offscreen.closeDocument()');
+    middleName = 'changed-later.jpg';
+    await call(p,(id,key)=>mediaCommand('imageBatchRetry',{id,keys:[key]}),batch,child);
+    const retryDir = path.join(b.downloads,'Retry'), retried = path.join(retryDir,'001 - accepted-name.png');
+    assert.ok(await until(()=>fs.existsSync(retried),15000));
+    assert.deepEqual(fs.readdirSync(retryDir),['001 - accepted-name.png']);
+    assert.deepEqual(fs.readFileSync(retried),files['/middle.png']);
+    t.check('已取得响应文件名后保存失败，后台重建、服务器改名后重试仍沿用原文件名、编号和真实后缀',true);
 });

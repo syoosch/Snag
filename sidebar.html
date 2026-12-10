@@ -21,6 +21,7 @@
   <script defer src="js/sidebar-bili.js"></script>
   <script defer src="js/media-formats.js"></script>
   <script defer src="js/media-sources.js"></script>
+  <script defer src="js/media-clip.js"></script>
   <script defer src="js/sidebar-player.js"></script>
   <script defer src="js/sidebar-streams.js"></script>
   <script defer src="js/sidebar-catalog.js"></script>
@@ -33,6 +34,7 @@
   <script defer src="js/bili-catalog.js"></script>
   <script defer src="js/sidebar-preview.js"></script>
   <script defer src="js/media-panel.js"></script>
+  <script defer src="js/sidebar-clip.js"></script>
   <script defer src="js/sidebar-quality.js"></script>
   <script defer src="js/sidebar-metadata.js"></script>
   <script defer src="js/sidebar.js"></script>
@@ -188,6 +190,25 @@
     <form method="dialog"><button value="cancel" autofocus data-i18n="mediaCancel"></button><button value="delete" data-i18n="downloadPanelConfirmDelete"></button></form>
   </dialog>
   <dialog id="folder-fallback"><p data-i18n="folderDenied"></p><form method="dialog"><button value="cancel" data-i18n="sideBack"></button><button class="primary" value="browser" data-i18n="folderContinue"></button></form></dialog>
+  <dialog id="clip-dialog" aria-labelledby="clip-heading">
+    <form id="clip-form" novalidate>
+      <h2 id="clip-heading" data-i18n="mediaClipTitle"></h2>
+      <p id="clip-source"></p>
+      <div class="clip-fields">
+        <div><label for="clip-start" data-i18n="mediaClipStart"></label><input id="clip-start" type="text" placeholder="00:00" autocomplete="off" aria-describedby="clip-time-help clip-error" autofocus>
+          <button type="button" class="text-btn clip-current" data-field="start" data-i18n="mediaClipCurrent"></button></div>
+        <div><label for="clip-end" data-i18n="mediaClipEnd"></label><input id="clip-end" type="text" data-i18n-placeholder="mediaClipToEnd" autocomplete="off" aria-describedby="clip-time-help clip-error">
+          <button type="button" class="text-btn clip-current" data-field="end" data-i18n="mediaClipCurrent"></button></div>
+      </div>
+      <p id="clip-time-help" data-i18n="mediaClipTimeHelp"></p>
+      <p id="clip-error" role="alert" hidden></p>
+      <label id="clip-mode-label"><span data-i18n="mediaClipMode"></span><select id="clip-mode">
+        <option value="full" data-i18n="mediaClipWithAudio"></option><option value="audio" data-i18n="mediaAudioOnly"></option><option value="video" data-i18n="mediaVideoOnly"></option>
+      </select></label>
+      <div class="clip-notes"><p id="clip-precision"></p><p id="clip-traffic"></p></div>
+      <div class="clip-actions"><button type="button" id="clip-cancel" data-i18n="mediaCancel"></button><button type="submit" id="clip-save" class="primary" data-i18n="mediaClipSave"></button></div>
+    </form>
+  </dialog>
   <dialog id="batch-confirm" aria-labelledby="batch-confirm-text"><p id="batch-confirm-text"></p><form method="dialog"><button value="cancel" data-i18n="mediaCancel" autofocus></button><button class="primary" value="save" data-i18n="download"></button></form></dialog>
   <section id="playback-view" hidden>
     <button id="back-to-resources" class="text-btn" data-i18n="playbackBack"></button>
@@ -244,7 +265,7 @@
             <button class="download primary"></button>
             <details class="download-modes" hidden>
               <summary>▾</summary>
-              <div class="menu"><button data-mode="audio"></button><button data-mode="video"></button></div>
+              <div class="menu"><button data-mode="audio"></button><button data-mode="video"></button><button type="button" class="open-clip" aria-haspopup="dialog" data-i18n="mediaClipMenu" hidden></button></div>
             </details>
           </div>
           <button class="locate"><svg class="ui-icon" aria-hidden="true"><use href="img/interface.svg#locate"></use></svg><span></span></button>

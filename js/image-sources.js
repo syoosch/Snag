@@ -54,5 +54,74 @@ globalThis.SnagImageSources = (() => {
         return {key:u.href,rank};
     }
     function needsReferrer(u) { return u.origin==='https://i.pximg.net'; }
-    return {address,variant,needsReferrer};
+
+    // Keep captions for identification even when they are too generic for a filename.
+    const genericCaption = /^(?:images?|img|photos?|photographs?|pictures?|illustrations?|gif|图像|图象|图片|照片|插图|配图|圖像|圖片|插圖|配圖)(?:[\s_.:#()/-]*\d+(?:\s*(?:of|\/)\s*\d+)?[\s)]*)?$/iu;
+    function description(candidates) {
+        for (const value of candidates) {
+            const text = value?.trim();
+            if (text && /[\p{L}\p{N}]/u.test(text) && !/^\d+$/u.test(text.normalize('NFKC')) && !genericCaption.test(text.normalize('NFKC'))) return text;
+        }
+        return '';
+    }
+    function dispositionName(header) {
+        if (!header) return '';
+        let plain = '', extended = '';
+        const params = /;\s*([\w*-]+)\s*=\s*(?:"((?:\\.|[^"\\])*)"|([^;]*))/g;
+        for (const [,key,quoted,unquoted] of header.matchAll(params)) {
+            const value = quoted?.replace(/\\(["\\])/g,'$1') ?? unquoted.trim();
+            if (key.toLowerCase() === 'filename') plain ||= value;
+            if (key.toLowerCase() === 'filename*') {
+                const utf8 = /^utf-8'[^']*'(.+)$/i.exec(value);
+                if (utf8) {
+                    try { extended = decodeURIComponent(utf8[1]); } catch { /* Use the plain parameter. */ }
+                }
+            }
+        }
+        return (extended || plain).split(/[\\/]/).pop().trim();
+    }
+    const imageExtensions = /^(?:jpe?g|jfif|png|apng|webp|avif|gif|svg|ico|bmp|tiff?|jxl|hei[cf])$/i;
+    function extension(value) {
+        const ext = (value || '').toLowerCase();
+        if (!imageExtensions.test(ext)) return '';
+        return ({jpeg:'jpg',jfif:'jpg',tif:'tiff'})[ext] || ext;
+    }
+    function isImage(type,ext) {
+        const mime = (type || '').split(';',1)[0].trim().toLowerCase();
+        if (mime.startsWith('image/')) return true;
+        const generic = /^(?:\*\/\*|application\/\*|(?:application|binary)\/octet-stream|application\/(?:binary|download|unknown)|unknown|binary)?$/.test(mime);
+        return generic && !!extension(ext);
+    }
+    function suffixOf(name) { return name.match(/\.([a-z\d]{1,8})$/i)?.[1] || ''; }
+    function stemOf(name) {
+        const suffix = suffixOf(name);
+        return extension(suffix) || /^(?:php|aspx?|ashx|cgi|jsp|do|exe|html?)$/i.test(suffix)
+            ? name.slice(0,-suffix.length-1) : name;
+    }
+    function filename({url,serverName = '',description:caption,pageTitle,type,ext,fallback = 'image',prefix = ''}) {
+        let leaf = '', format = '';
+        if (/^https?:\/\//i.test(url || '')) {
+            const link = new URL(url);
+            leaf = link.pathname.split('/').pop();
+            try { leaf = decodeURIComponent(leaf); } catch { /* A literal or malformed percent stays literal. */ }
+            if (link.hostname === 'pbs.twimg.com') leaf = leaf.replace(/:(?:thumb|small|medium|large|orig)$/i,'');
+            format = extension(link.searchParams.get('format'));
+        }
+        const urlStem = stemOf(leaf);
+        const generic = /^(?:images?|img|photos?|pictures?|media|files?|download|original|large|medium|small|thumb|thumbnail)$/i.test(urlStem);
+        const urlName = !generic && /[\p{L}\p{N}]/u.test(urlStem) ? leaf : '';
+        const page = description([pageTitle]);
+        const source = (stemOf(serverName).trim().replace(/^\.+/,'') && serverName) || urlName || description([caption]) ||
+            (!/^(?:null$|untitled$|about:blank$|https?:\/\/)/i.test(page) && page) || fallback;
+        if (!source) return '';
+        const actual = /^image\//i.test(type || '') && extension(SnagFormat.extension({type}));
+        const suffix = actual || extension(suffixOf(serverName)) || format || extension(ext) || extension(suffixOf(leaf));
+        const ending = suffix ? '.' + suffix : '';
+        let stem = (prefix + stemOf(source)).replace(/[<>:"/\\|?*%\u0000-\u001f\u007f]/g,'_')
+            .replace(/[\u200b-\u200f\u202a-\u202e\u2066-\u2069]/g,'').trim().replace(/^\.+/,'');
+        if (/^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(stem)) stem = '_' + stem;
+        stem = stem.slice(0,150-ending.length).replace(/[\s.]+$/,'');
+        return (stem || 'image') + ending;
+    }
+    return {address,variant,needsReferrer,description,dispositionName,filename,isImage};
 })();

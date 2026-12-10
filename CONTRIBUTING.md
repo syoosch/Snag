@@ -48,11 +48,14 @@ python tools/package.py
 | 资源列表、网页定位、画质和编码选择 | `node tests/sidebar.js`、`node tests/sidebar-quality.js`、`node tests/selection-ui.js` |
 | 图片画廊、网页背景与封面、原图回退和按页保存 | `node tests/images-gallery.js`、`node tests/images-responsive.js`、`node tests/images-originals.js`。本地样本验证响应式像素、视口外筛选、动态背景与批量授权，回环服务器核实来源标头和保存字节。 |
 | 连续看大图、跨筛选勾选和图片编号 | `node tests/image-viewer.js`、`node tests/image-batch-numbering.js`。验证键盘翻页和焦点、筛选后的实际保存内容及失败重试的编号。 |
+| 图片标题和保存名 | `node tests/image-names.js`。核对响应头和网址、说明文字回退、高清原图、命名模板，以及浏览器目录和自选目录中实际保存的文件。 |
 | 文件分类与批量保存 | `node tests/page-attachments.js`。核对页面附件和后台文件能在同一分类查看、初次进入时的预选范围，以及单项和批量保存的实际目录、文件内容与错误响应。 |
 | B 站连播、稍后再看、收藏夹、合集和番剧 | `node tests/bili-autoplay.js`、`node tests/bili-lists.js`、`node tests/bili-episodes.js` |
 | 保存位置、B 站选集工作台与离屏批次 | `node tests/save-folders.js`、`node tests/bili-batch-catalog.js`、`node tests/bili-batch-engine.js` |
 | YouTube 分段 | `node tests/youtube-segments.js` |
+| 点播片段截取 | `node tests/clip-panel.js` 检查侧栏入口、时间输入和键盘操作。`node tests/clip-streams.js`、`node tests/clip-index.js` 核对 HLS、DASH 和索引下载的实际请求与成品。`node tests/clip-media.js` 核对回退裁切、音画同步和输出模式。`node tests/clip-jobs.js` 验证任务隔离、重试、目录和历史。 |
 | 动态播放器、开放 Shadow DOM、无后缀分片、签名刷新、单档 HLS 卡片与透明遮罩 | `node tests/generic-streams.js`、`node tests/player-discovery.js` |
+| 封面悬停预览、隐藏播放器与 B 站推荐卡 | `node tests/player-placeholders.js`、`node tests/bili-hover.js`。检查分类计数、手动点选，以及推荐卡播放时正片可选的画质和文件。 |
 | MP4 初始化段与 MPEG-TS 的视频编码识别 | `node tests/leaf-codecs.js` |
 | 多任务排队、分片并发与进度、HLS AES-128 解密、TS 重封装、取消与清理 | `node tests/stream-parts.js` |
 | 下载入口、跨网站进度、图片批次整批取消与历史清理 | `node tests/download-center.js`、`node tests/image-batch-cancel.js`、`node tests/download-history-cleanup.js` |

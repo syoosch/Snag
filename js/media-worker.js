@@ -42,34 +42,113 @@ function mountDiskFile(fs, path, handle, writable) {
     };
 }
 
-function inspectOutput(core,expected,mode) {
-    let height = 0, fps = 0, duration = 0, audio = false, video = false, videoCodec = '', audioCodec = '';
+function inspect(core,path) {
+    let height = 0, fps = 0, duration = 0, start = 0, audio = false, video = false, videoCodec = '', audioCodec = '', videoIndex;
     core.setLogger(({message}) => {
         const time = /Duration:\s*(\d+):(\d+):([\d.]+)/.exec(message);
         if (time) duration = Number(time[1])*3600 + Number(time[2])*60 + Number(time[3]);
-        if (/Stream #.*Audio:/.test(message)) {
+        const offset = /,\s*start:\s*(-?[\d.]+)/.exec(message);
+        if (offset) start = Number(offset[1]);
+        if (!audio && /Stream #.*Audio:/.test(message)) {
             audio = true;
             audioCodec = SnagFormat.codec(/Audio:\s*([\w-]+)/.exec(message)?.[1],'audio');
         }
-        if (!/Stream #.*Video:/.test(message) || message.includes('attached pic')) return;
+        if (video || !/Stream #.*Video:/.test(message) || message.includes('attached pic')) return;
         video = true;
+        videoIndex = Number(/Stream #0:(\d+)/.exec(message)?.[1]);
         videoCodec = SnagFormat.codec(/Video:\s*([\w-]+)/.exec(message)?.[1],'video');
         const size = /[, ](\d{2,5})x(\d{2,5})(?:[ ,\[]|$)/.exec(message);
         if (size) height = Math.min(+size[1],+size[2]);
         fps = Number(/([\d.]+) fps\b/.exec(message)?.[1]);
     });
     core.reset();
-    core.exec('-hide_banner','-protocol_whitelist','file','-i','/output');
+    core.exec('-hide_banner','-protocol_whitelist','file','-i',path);
+    return {height,fps,duration,start,audio,video,videoCodec,audioCodec,videoIndex};
+}
+function inspectOutput(core,expected,mode) {
+    const {height,fps,duration,audio,video,videoCodec,audioCodec}=inspect(core,'/output');
     const codec = video ? videoCodec : audioCodec;
     if (!expected) return codec;
-    if (mode !== 'video' && !audio) throw new Error('mediaNoAudio');
-    if (mode !== 'audio' && (height !== expected.height || expected.fps && !(Math.abs(fps-expected.fps) <= 0.6))) throw new Error('mediaSegmentQuality');
+    if (mode !== 'video' && expected.audio !== false && !audio) throw new Error('mediaNoAudio');
+    if (mode !== 'audio' && !video) throw new Error('mediaNoVideo');
+    if (mode !== 'audio' && (expected.height && height !== expected.height || expected.fps && !(Math.abs(fps-expected.fps) <= 0.6))) throw new Error('mediaSegmentQuality');
     if (mode !== 'audio' && expected.codec && videoCodec !== expected.codec) throw new Error('mediaCodecUnavailable');
-    if (!duration || Math.abs(duration-expected.duration) > Math.max(0.25,Math.min(1,expected.duration*0.003))) throw new Error('mediaSegmentIncomplete');
+    if (mode !== 'video' && expected.audioCodec && audioCodec !== expected.audioCodec) throw new Error('mediaCodecUnavailable');
+    if (!duration || expected.duration && Math.abs(duration-expected.duration) > Math.max(0.25,Math.min(1,expected.duration*0.003),expected.tolerance || 0)) throw new Error('mediaSegmentIncomplete');
     return codec;
 }
 
-async function convert({inputs, output, mode, paired, expected}) {
+// Read packet timestamps with the same demuxer that will do the stream copy.
+// Seeking a TS may land after a keyframe. Back up farther if the first window has none.
+function precedingKey(core,index,stream,offset,target) {
+    let span = 4;
+    for (;;) {
+        const seek = Math.max(0,target-offset-span);
+        let video = false, key = false, found;
+        core.setLogger(({message}) => {
+            const packet = /stream #(\d+):/i.exec(message);
+            if (packet) { video = Number(packet[1]) === stream.videoIndex; key = false; }
+            if (!video) return;
+            if (/keyframe=1/.test(message)) key = true;
+            const times = key && /dts=([-\d.]+|N\/A)\s+pts=([-\d.]+)/i.exec(message);
+            if (!times) return;
+            const pts = Number(times[2])-stream.start+offset;
+            const dts = Number(times[1])-stream.start+offset;
+            if (pts <= target+0.001 && (!found || pts>found.pts)) found={pts,dts:Number.isFinite(dts) ? dts : pts};
+        });
+        core.reset();
+        core.exec('-hide_banner','-nostats','-dump','-protocol_whitelist','file',
+            ...(seek ? ['-ss',seek.toFixed(6)] : []),'-i','/input'+index,'-t',Math.max(0.25,target-offset-seek+0.25).toFixed(6),
+            '-map','0:V:0','-c','copy','-f','null','-');
+        if (found || !seek) return found;
+        span *= 4;
+    }
+}
+function clipWindow(core,inputs,clip,mode,quality,audioOnly) {
+    const streams=inputs.map((_,i)=>inspect(core,'/input'+i));
+    const index=streams.findIndex(s=>s.video);
+    if (index<0 && mode!=='audio' && !audioOnly) throw new Error('mediaNoVideo');
+    const duration=clip.duration || (clip.strategy==='full' && Math.max(...streams.map(s=>s.duration))) || null;
+    const end=clip.end ?? duration;
+    if (end != null && (clip.start >= end || duration && end > duration+0.05 || !clip.start && duration && Math.abs(end-duration)<0.0001))
+        throw new Error('mediaClipInvalid');
+    // Complete tracks share their source clock. Subtract the same origin so a
+    // delayed audio track keeps its delay. Partial tracks have separate manifest offsets.
+    let offsets;
+    if (clip.strategy==='full') {
+        const origin=Math.min(...streams.map(s=>s.start));
+        offsets=clip.fullOffsets || streams.map((s,i)=>s.start+(clip.clockShifts?.[i] ?? (clip.playerClock ? 0 : -origin)));
+    } else if (clip.sharedClock && index>=0) {
+        const origin=streams[index].start-clip.offsets[index];
+        offsets=streams.map(s=>s.start-origin);
+        if (offsets.some((value,i)=>Math.abs(value-clip.offsets[i])>0.2))
+            throw new Error('mediaClipRangeUnavailable');
+    } else offsets=clip.offsets;
+    let begin=clip.start;
+    if (mode!=='audio' && index>=0 && begin>0) {
+        const key=precedingKey(core,index,streams[index],offsets[index],begin);
+        if (key) begin=Math.max(0,Math.min(key.pts,key.dts)-0.001);
+        else if (clip.strategy==='segments') throw new Error('mediaClipKeyUnavailable');
+        else if (begin > 1/Math.max(1,streams[index].fps || 24)) throw new Error('mediaSegmentIncomplete');
+        else begin=0;
+    }
+    const args=['-copyts'];
+    for (const [i,stream] of streams.entries()) {
+        const seek=Math.max(0,begin-offsets[i]-4);
+        // FFmpeg accepts decimal timestamps but rejects exponential notation
+        // (a sub-microsecond difference can result from playlist time arithmetic).
+        args.push('-protocol_whitelist','file','-itsoffset',(offsets[i]-stream.start).toFixed(6),
+            ...(seek ? ['-ss',seek.toFixed(6)] : []),'-i','/input'+i);
+    }
+    const output=[...(begin ? ['-ss',begin.toFixed(6)] : []),...(end!=null ? ['-t',(end-begin).toFixed(6)] : [])];
+    const picture=streams[index];
+    return {args,output,mode:mode==='full' && audioOnly ? 'audio' : mode,
+        expected:{height:quality?.height || picture?.height,codec:quality?.codec || picture?.videoCodec,
+            fps:quality?.fps,audio:!!quality?.videoId || streams.some(s=>s.audio),audioCodec:streams.find(s=>s.audio)?.audioCodec,
+            duration:end!=null ? end-begin : 0,tolerance:Math.max(0.35,picture?.fps ? 3/picture.fps : 0)}};
+}
+
+async function convert({inputs, output, mode, paired, expected, clip, audioOnly}) {
     const handles = [];
     try {
         const wasm = new URL('../lib/ffmpeg/ffmpeg-core.wasm', location.href).href;
@@ -89,8 +168,9 @@ async function convert({inputs, output, mode, paired, expected}) {
             mountDiskFile(core.FS,i < inputs.length ? '/input' + i : '/output',handle,i === inputs.length);
         }
         const flags = ['-hide_banner','-nostats'];
-        const args = [];
-        for (let i = 0; i < inputs.length; i++) args.push('-protocol_whitelist','file','-i','/input' + i);
+        const window = clip && clipWindow(core,inputs,clip,mode,expected,audioOnly);
+        const args = window ? window.args : inputs.flatMap((_,i)=>['-protocol_whitelist','file','-i','/input'+i]);
+        if (window) { mode=window.mode; expected=window.expected; core.reset(); }
         let codec = '', missing = false, hasVideo = false;
         core.setLogger(({message}) => {
             if (!codec) codec = /\bAudio:\s*([\w]+)/.exec(message)?.[1] || '';
@@ -109,11 +189,15 @@ async function convert({inputs, output, mode, paired, expected}) {
             core.reset();
             const audioTypes = {aac:['m4a','ipod'],alac:['m4a','ipod'],mp3:['mp3','mp3'],flac:['flac','flac'],opus:['opus','opus'],vorbis:['ogg','ogg']};
             [ext,format] = audioTypes[codec] || ['mka','matroska'];
+            // Raw FLAC encodes absolute sample numbers inside its frames. A
+            // Matroska timeline can offset them losslessly for a proper clip.
+            if (window && codec==='flac') [ext,format]=['mka','matroska'];
+            if (window && /^pcm_(?:[suf](?:8|16le|24le|32le|64le)|alaw|mulaw)$/.test(codec)) [ext,format]=['wav','wav'];
         }
         const map = mode === 'audio' ? ['-map','0:a:0'] : mode === 'video' ? ['-map','0:V:0'] :
             paired ? ['-map', (audioFirst ? '1' : '0') + ':V:0','-map',(audioFirst ? '0' : '1') + ':a:0'] :
             ['-map','0:V:0?','-map','0:a?'];
-        const exec = type => core.exec(...flags, ...args, ...map, '-c','copy','-map_metadata','-1',
+        const exec = type => core.exec(...flags, ...args, ...map, ...(window?.output || []), '-c','copy','-map_metadata','-1',
             ...(type === 'mp4' ? ['-movflags','+faststart'] : []),'-f',type,'/output');
         missing = false;
         if (exec(format) !== 0) {

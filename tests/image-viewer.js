@@ -49,7 +49,8 @@ test('连续看图、原图回退和跨筛选批量保存', async t => {
         if (url.pathname==='/gallery') return html(res,'<title>Photo walk</title><article>'+markup.join('')+'</article>');
         if (url.pathname==='/empty') return html(res,'<title>Next page</title>');
         if (url.pathname==='/original.png') {
-            releaseOriginal = () => { if (!res.destroyed) send(req,res,png(900,700),'image/png'); };
+            releaseOriginal = () => { if (!res.destroyed) send(req,res,png(900,700),'image/png',
+                {'Content-Disposition':'inline; filename="print-master.png"'}); };
             return true;
         }
         if (url.pathname==='/unavailable.png') { res.writeHead(404); res.end(); return true; }
@@ -74,8 +75,9 @@ test('连续看图、原图回退和跨筛选批量保存', async t => {
     const width = w => check(p,'$id("viewer-image").naturalWidth==='+w);
     const selected = count => check(p,'!$id("batch").hidden && $id("save-selected").textContent.includes("('+count+')")');
 
-    await clickCard(p,'Photo 1','.thumb');
+    await clickCard(p,'photo-1.png','.thumb');
     await position(1,48); await width(341);
+    assert.equal(await p.eval('$id("viewer-title").textContent'),'photo-1.png');
     assert.ok(await p.eval('$id("viewer-prev").disabled'));
     await left(); await position(1,48);
     assert.equal(releaseOriginal,undefined,'opening viewer only reads the captured rendition');
@@ -86,23 +88,24 @@ test('连续看图、原图回退和跨筛选批量保存', async t => {
     await click(p,'viewer-original');
     await check(p,'$id("image-viewer").textContent.includes(i18n.imageUsedCapture)');
     await width(342);
+    assert.equal(await p.eval('$id("viewer-title").textContent'),'photo-2.png');
     await space(); await selected(1);
     assert.ok(await p.eval('$id("viewer-select").checked'));
     await p.eval('$id("viewer-select").focus()'); await space(); await selected(0);
     assert.ok(!await p.eval('$id("viewer-select").checked'),'space on the native checkbox toggles exactly once');
     await space(); await escape();
-    await check(p,'!$id("image-viewer").open && document.activeElement.matches(".thumb") && document.activeElement.closest(".resource").querySelector("h3").textContent==="Photo 2"');
+    await check(p,'!$id("image-viewer").open && document.activeElement.matches(".thumb") && document.activeElement.closest(".resource").querySelector("h3").textContent==="photo-2.png"');
     t.check('首张不能再往前翻，切图丢弃迟到的原图，原图失效可继续看抓取版，空格只切换一次',true);
 
-    await clickCard(p,'Photo 45','.thumb');
+    await clickCard(p,'photo-45.png','.thumb');
     await selected(2);
     assert.ok(!await p.eval('$id("image-viewer").open'),'ordinary thumbnail remains a selection toggle in multi-select');
     // Open several rows earlier so returning to Photo 46 actually requires scrolling the grid.
-    await clickCard(p,'Photo 35','.image-open-viewer');
+    await clickCard(p,'photo-35.png','.image-open-viewer');
     for (let index=35; index<45; index++) await right();
     await position(45,48); await right(); await position(46,48); await width(386);
     await escape();
-    await check(p,'document.activeElement.matches(".thumb") && document.activeElement.closest(".resource").querySelector("h3").textContent==="Photo 46"');
+    await check(p,'document.activeElement.matches(".thumb") && document.activeElement.closest(".resource").querySelector("h3").textContent==="photo-46.png"');
     const restored = await call(p,() => {
         const thumb = document.activeElement;
         const rect = thumb.getBoundingClientRect();
@@ -112,21 +115,21 @@ test('连续看图、原图回退和跨筛选批量保存', async t => {
     });
     assert.ok(restored.top >= 0 && restored.bottom <= restored.footerTop && restored.hitThumb,
         'Restored thumbnail must be fully visible above the selection bar and clickable at its center: '+JSON.stringify(restored));
-    await clickCard(p,'Photo 46','.toggle-details');
+    await clickCard(p,'photo-46.png','.toggle-details');
     assert.ok(await p.eval('!!document.querySelector(".resource .details:not([hidden]) .image-preview") && !$id("image-viewer").open'));
-    await clickCard(p,'Photo 46','.toggle-details');
-    await clickCard(p,'Motion','.image-open-viewer');
+    await clickCard(p,'photo-46.png','.toggle-details');
+    await clickCard(p,'motion.gif','.image-open-viewer');
     await position(48,48); assert.ok(await p.eval('$id("viewer-next").disabled'));
     await right(); await position(48,48); await escape();
     t.check('跨过首批 45 张仍可浏览，退出后回到最后查看的缩略图，多选保留独立的详情入口',true);
 
     await format('PNG'); await input(p,'image-sort','pixels','change');
-    await clickCard(p,'Photo 47','.image-open-viewer');
+    await clickCard(p,'photo-47.png','.image-open-viewer');
     await position(1,47);
     await p.eval('$id("viewer-next").focus()'); await press(p,'Enter','Enter',13);
     await position(2,47); await width(386); await click(p,'viewer-close');
     await p.eval('$id("small-images").querySelector("summary").click()');
-    await clickCard(p,'Tiny 1','.image-open-viewer');
+    await clickCard(p,'tiny-1.png','.image-open-viewer');
     await position(1,2); await right(); await position(2,2); await width(20); await escape();
     assert.ok(await p.eval('document.activeElement.closest("#small-image-cards")!==null'));
     await p.eval('$id("small-images").querySelector("summary").click()');
@@ -134,7 +137,7 @@ test('连续看图、原图回退和跨筛选批量保存', async t => {
 
     await format('GIF'); await selected(2);
     assert.equal(await p.eval('$id("image-selection-count").textContent'),await p.eval('i18n("imageSelectionHidden",["2","2"])'));
-    await clickCard(p,'Motion','.image-open-viewer'); await position(1,1);
+    await clickCard(p,'motion.gif','.image-open-viewer'); await position(1,1);
     assert.ok(await p.eval('$id("viewer-next").disabled && $id("viewer-prev").disabled'));
     await escape();
     await click(p,'select-all'); await selected(3);
@@ -162,7 +165,14 @@ test('连续看图、原图回退和跨筛选批量保存', async t => {
 
     await input(p,'image-min','0','change'); await input(p,'image-sort','page','change');
     const multi = await p.eval('$id("multi").getAttribute("aria-pressed")==="true"');
-    await clickCard(p,'Photo 1',multi ? '.image-open-viewer' : '.thumb'); await position(1,48);
+    await clickCard(p,'photo-1.png',multi ? '.image-open-viewer' : '.thumb'); await position(1,48);
+    const previousOriginal = releaseOriginal;
+    await click(p,'viewer-original');
+    assert.ok(await until(() => releaseOriginal !== previousOriginal));
+    releaseOriginal();
+    await width(900);
+    await check(p,'$id("viewer-title").textContent==="print-master.png"');
+    t.check('大图查看器使用实际原图响应指定的文件名，原图请求失败时保留抓取版的文件名',true);
     await source.eval('(()=>{const image=new Image();image.alt="New photo";image.src="/photo-4.png?new=1";document.querySelector("article").prepend(image)})()');
     await check(p,'document.querySelector("[data-filter=image] .filter-count").textContent==="49"');
     await right(); await position(2,48); await width(342);

@@ -80,11 +80,31 @@ function choice(group) {
         return tracks.reduce((a,b) => (a.record.getTime || 0) > (b.record.getTime || 0) ? a : b);
     return tracks[0] || group.tracks[0];
 }
+function imageName(group,track,forSave = false) {
+    const {record,image} = track;
+    const naming = SidebarImages.naming(group,track);
+    const format = image?.savedExt ? {ext:image.savedExt,type:'image/'+image.savedExt} :
+        {ext:image?.format || record.ext,type:image?.type || record.responseType || record.type};
+    const name = image?.savedName !== undefined
+        ? image.savedName || SnagImageSources.filename({...naming,...format})
+        : SnagImageSources.filename({...naming,...format,url:record.url,serverName:record.imageResponseName});
+    // A template may ask for user input. Only evaluate that template on an explicit save.
+    if (G.TitleName && (forSave || !/\|\s*prompt\b/i.test(G.downFileName))) {
+        const ext = SnagFormat.extension({name}) || record.ext;
+        const template = templates(G.downFileName,{...record,ext,parsing:false});
+        if (template) {
+            const parts = filterFileName(template.replace(/\.+$/,'')).split('/');
+            const leaf = SnagImageSources.filename({type:ext ? 'image/'+ext : format.type,ext,serverName:parts.pop(),fallback:name});
+            return forSave ? SnagFolders.relative([...parts,leaf].join('/')) : leaf;
+        }
+    }
+    return name;
+}
 function title(group, record, fileName = record.name) {
+    if (group.kind === 'image' && group.tracks?.length) return imageName(group,group.tracks[0]);
     if (group.point?.ad) return i18n.sideAdvertisement;
     if (group.info?.title) return group.info.title;
     if (group.point?.title) return group.point.title;
-    if (group.imageTitle) return group.imageTitle;
     if (group.biliId) return i18n(types[group.kind]) + " · " + group.biliId;
     const pageTitle = record.title?.trim();
     if (group.kind === "video" && group.point?.kind === "video" && pageTitle && pageTitle !== "NULL" &&
@@ -217,7 +237,7 @@ function recordsWithPageFiles() {
 
 async function readBiliPlayer(id,route,cid) {
     const [reply] = await chrome.scripting.executeScript({target:{tabId:id,frameIds:[0]},world:"MAIN",
-        func:SnagBili.readPlayer,args:[route,cid || null]}).catch(() => []);
+        func:SnagBili.readPlayer,args:[route,cid || null,SnagBili.fallbackSelector]}).catch(() => []);
     return reply?.result;
 }
 function listSelectionChanged(route,live,info) {
@@ -510,6 +530,7 @@ function connectFrame(frame, epoch, canInject = true) {
             state.videoSegments = message.videoSegments;
             state.documentStart = message.documentStart;
             state.referrerPolicy = message.referrerPolicy;
+            state.imagePageTitle = message.imagePageTitle;
             state.watchRevision = message.watchRevision;
             syncPlayerFiles(targetTab,state).catch(() => {});
             if (picked?.serial === state.serial && !state.items.some(item => item.key === picked.key)) {
@@ -894,7 +915,7 @@ function updateRow(row, group) {
     }
     showFileMetadata(row,track,quality,duration,split,paired);
     const button = node.querySelector(".download");
-    const job = cardJob(track);
+    const jobs = cardJobs(track);
     const video = group.kind === "video" && !group.rawSegment;
     let downloadLabel = i18n.download;
     if (video) downloadLabel = quality ? i18n("sideDownloadAt",quality) : i18n.mediaDownloadVideo;
@@ -904,18 +925,22 @@ function updateRow(row, group) {
     const modes = node.querySelector(".download-modes");
     const outcome = outcomes.get(track.key);
     const changing = !!tierRequests.get(group.key)?.pending;
-    button.disabled = changing || !!outcome?.pending || !!(job && activeJob(job));
-    modes.hidden = !video || changing;
+    button.disabled = changing || !!outcome?.pending || jobs.some(job => !job.clip && activeJob(job));
+    const canClip = ClipPanel.available(group,track);
+    if (!canClip && group.kind==='audio') ClipPanel.inspect(row);
+    modes.querySelector('.open-clip').hidden = !canClip;
+    for (const entry of modes.querySelectorAll('[data-mode]')) entry.hidden = !video;
+    modes.hidden = (!video && !canClip) || changing;
     node.querySelector(".toggle-details").disabled = changing;
-    if (row.outcome !== outcome || row.job !== job) {
-        row.job = job;
+    if (row.outcome !== outcome || row.jobs?.length !== jobs.length || jobs.some((job,i) => job !== row.jobs[i])) {
+        row.jobs = jobs;
         row.outcome = outcome;
         const status = node.querySelector(".download-state");
-        status.dataset.state = job?.state || (outcome?.text === i18n.sideInterrupted ? 'failed' : '');
-        if (job) jobActions(status,job,
-            () => job.attachment ? mediaCommand('retry',{id:job.id}) : startMedia(row.group,job.mode,job));
+        status.dataset.state = jobs.some(j => j.clip) ? '' : jobs[0]?.state || (outcome?.text === i18n.sideInterrupted ? 'failed' : '');
+        if (jobs.length) cardJobActions(status,jobs,row);
         else {
             const restoreFocus = status.contains(document.activeElement);
+            delete status.dataset.clips;
             delete status.dataset.activeJob; status.replaceChildren();
             if (outcome?.text) {
                 const message = el('span',outcome.text,'job-message');
@@ -968,6 +993,12 @@ function resolvePickedFile() {
     }).catch(() => {});
 }
 
+function playerOrder(group) {
+    if (group.playerOnly) return group.point.playing ? -1 : -2;
+    const point = group.point;
+    if (group.kind !== 'video' || point?.kind !== 'video' || !point.loaded || point.ended) return 0;
+    return point.playing ? 2 : 1;
+}
 function render() {
     const files = recordsWithPageFiles();
     const streams = enabled && !blocked ? genericStreamMatches(files,frames,true,transfers) : new Map();
@@ -1013,8 +1044,8 @@ function render() {
     visible = visible.filter(g=>!folded(g) || smallImages.open);
     const raw = visible.filter(group => group.rawSegment);
     const regular = visible.filter(group => !group.rawSegment && !folded(group));
-    const playerOrder = group => group.kind === "video" && group.point?.loaded ? (group.point.playing ? 2 : 1) : 0;
-    regular.sort(imageView ? SidebarImages.compare : (a,b) => playerOrder(b) - playerOrder(a));
+    if (imageView) regular.sort(SidebarImages.compare);
+    else if (filter === 'video' || filter === 'all') regular.sort((a,b) => playerOrder(b) - playerOrder(a));
     const canSelect = visible.some(group => group.tracks.length) ||
         (multi && imageView && groups.some(group => group.kind === 'image' && group.tracks.length));
     if (multi && !canSelect) { multi = false; selections.clear(); }
@@ -1120,9 +1151,13 @@ function updateBatch() {
     $id("save-selected").textContent = i18n.download + " (" + selected.length + ")";
 }
 
-function downloadData(track) {
+function downloadData(track,group) {
     const data = { ...track.record };
     data.parsing = isM3U8(data) ? "m3u8" : isMPD(data) ? "mpd" : false;
+    if (group?.kind === 'image') {
+        data.downFileName = imageName(group,track,true);
+        return data;
+    }
     const suffix = data.parsing || SnagFormat.extension(data);
     let name = (data.name || data.title || "media").replace(/[/\\]/g,"_");
     if (!/\.[a-z\d]{1,8}$/i.test(name) && /^[a-z\d]{1,8}$/i.test(suffix || "")) name += "." + suffix;
@@ -1144,9 +1179,9 @@ async function downloadGroup(group,destination) {
     if (track.record.inline) {
         return destination.ticket ? startMedia(group,'full',null,destination) : downloadTrack(track,destination,group);
     }
-    if (group.kind==='image' && (destination.imageBatch || SidebarImages.urls(group).length>1 || track.image?.protectedPreview || SnagImageSources.needsReferrer(new URL(track.record.url))))
+    if (group.kind==='image' && (track.record.fromPage && !G.TitleName || destination.imageBatch || SidebarImages.urls(group).length>1 || track.image?.protectedPreview || SnagImageSources.needsReferrer(new URL(track.record.url))))
         return startMedia(group,'full',null,destination);
-    if (group.kind === "video" || group.kind === "audio" || destination.ticket || destination.path && !downloadData(track).downFileName)
+    if (group.kind === "video" || group.kind === "audio" || destination.ticket || group.kind !== 'image' && destination.path && !downloadData(track).downFileName)
         return startMedia(group,mainDownloadMode(group,track),null,destination);
     await downloadTrack(track,destination,group);
 }
@@ -1158,9 +1193,10 @@ async function downloadTrack(track,destination,group) {
     outcomes.set(track.key,{ text:i18n.sideDownloading, pending:true });
     scheduleRender();
     try {
-        const data = downloadData(track);
+        const data = downloadData(track,group);
         if (G.clipboard) await getClipboardText(data);
-        const filename = destination.path ? SnagFolders.filename(destination.path,data.downFileName || data.name || data.title) : data.downFileName;
+        const filename = destination.path && group?.kind === 'image' ? SnagFolders.relative(destination.path+'/'+data.downFileName) :
+            destination.path ? SnagFolders.filename(destination.path,data.downFileName || data.name || data.title) : data.downFileName;
         const result = await saveCapturedFile(data, { useParser:true, editCommand: args => prompt(i18n.confirm,args), notify:say,
             filename,saveAs:destination.saveAs });
         if (result.id != null || result.handedOff) {
@@ -1248,6 +1284,7 @@ chrome.webNavigation.onDOMContentLoaded.addListener(event => {
 });
 chrome.storage.onChanged.addListener((changes,area) => {
     if (area === "sync" && (changes.enable || changes.blockUrl || changes.blockUrlWhite) && tabId) refreshTab(tabId);
+    else if (area === 'sync' && (changes.TitleName || changes.downFileName || changes.reverse)) scheduleRender();
 });
 window.addEventListener("pagehide",() => {
     imageDimensions([]);

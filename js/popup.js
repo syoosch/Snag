@@ -59,10 +59,13 @@ let checkboxState = true;
 
 // 生成资源DOM
 function AddMedia(data, currentTab = true) {
+  const imageName = capturedImageFilename(data);
   data._title = data.title;
   data.title = stringModify(data.title);
   //文件名
-  if (isEmpty(data.name)) {
+  if (imageName && !G.TitleName) {
+    data.name = imageName;
+  } else if (isEmpty(data.name)) {
     data.name = data.title + '.' + data.ext;
   } else {
     try { data.name = decodeURIComponent(data.name); } catch { /* Literal percent in a file name. */ }
@@ -73,6 +76,7 @@ function AddMedia(data, currentTab = true) {
   if (data.name && data.name.length >= 50 && !_tabId) {
     trimName = trimName.substr(0, 20) + '...' + trimName.substr(-30);
   }
+  if (imageName && !G.TitleName) trimName = trimName.replaceAll('&','&amp;');
   // 添加页面DOM引用
   Object.defineProperty(data, "pageDOM", {
     get() { return pageDOM; }
@@ -80,6 +84,7 @@ function AddMedia(data, currentTab = true) {
   //添加下载文件名
   Object.defineProperty(data, "downFileName", {
     get() {
+      if (imageName && !G.TitleName) return imageName;
       let downFileName = G.TitleName ? templates(G.downFileName, data) : data.name;
       downFileName = filterFileName(downFileName);
       if (isEmpty(downFileName)) {

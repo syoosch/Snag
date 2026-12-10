@@ -63,20 +63,20 @@ test('响应式正文图、跨域补抓与动态背景',async t=>{
     const scanned=await p.eval(byName('Comment animation')+'.tracks[0]');
     assert.ok(scanned.record.fromPage && !scanned.record.responseType);assert.equal(scanned.image.format,'GIF');
     await p.eval('selectFilter("image")');
-    assert.ok(!(await names()).includes('Backdrop') && !(await names()).includes('Avatar poster'));
+    assert.ok(!(await names()).includes('backdrop.png') && !(await names()).includes('format.png'));
     assert.equal(await p.eval(byName('Backdrop')+'.tracks[0].image.width'),0);
     assert.equal(await p.eval(byName('Cover')+'.tracks[0].image.width'),0);
     await input(p,'image-min','1280','change');
     await check(p,'$id("cards").children.length===4');
-    assert.deepEqual((await names()).sort(),['Avatar poster','Backdrop','Cover','Width set']);
+    assert.deepEqual((await names()).sort(),['backdrop.png','format.png','poster.png','width.png']);
     assert.equal(await p.eval('scrollY'),0);
     await p.close();
     p=await panel(browser,id,remote,320);
     await p.eval('selectFilter("image")');
     await check(p,byName('Backdrop')+'?.tracks[0].image.width===0');
     await input(p,'image-sort','pixels','change');
-    await check(p,'$id("cards").firstElementChild.querySelector("h3").textContent==="Backdrop" && '+byName('Cover')+'.tracks[0].image.width===1420');
-    assert.deepEqual((await names()).slice(0,4),['Backdrop','Width set','Cover','Avatar poster']);
+    await check(p,'$id("cards").firstElementChild.querySelector("h3").textContent==="backdrop.png" && '+byName('Cover')+'.tracks[0].image.width===1420');
+    assert.deepEqual((await names()).slice(0,4),['backdrop.png','width.png','poster.png','format.png']);
     assert.equal(await p.eval('scrollY'),0);
     t.check('筛选前页面即返回 picture、1x、2x 与 w 描述符的真实像素；首屏外的背景与封面无需滚动也会参与尺寸排序和 1280 筛选',true);
 
@@ -90,21 +90,22 @@ test('响应式正文图、跨域补抓与动态背景',async t=>{
     assert.equal(await p.eval('$id("batch-confirm-text").textContent'),await p.eval('i18n("confirmDownload",["'+total+'"])'));
     await p.eval('$id("batch-confirm").querySelector("[value=cancel]").click()');
     await click(p,'load-more');
-    const checkedNames = () => p.eval('Array.from(document.querySelectorAll("#cards .resource:has(.check:checked) h3"),n=>n.textContent).sort()');
-    assert.equal((await checkedNames()).length,total);
+    // The tile.png query variants now share a filename. Compare the selected resources themselves.
+    const checkedKeys = () => p.eval('[...rows.values()].filter(r=>r.node.closest("#cards") && r.node.querySelector(".check").checked).map(r=>r.group.key).sort()');
+    assert.equal((await checkedKeys()).length,total);
     await p.eval('$id("cards").lastElementChild.querySelector(".check").click()');
-    const selected = await checkedNames();
+    const selected = await checkedKeys();
     assert.equal(selected.length,total-1);
     for (const order of ['size','page','pixels']) {
         await input(p,'image-sort',order,'change');
-        assert.deepEqual(await checkedNames(),selected,'selection after sorting by '+order);
+        assert.deepEqual(await checkedKeys(),selected,'selection after sorting by '+order);
         assert.ok(await p.eval('$id("select-all").indeterminate'));
     }
     await click(p,'multi');
     t.check('全选覆盖尚未展开的主图，批量保存数量准确，换排序保留逐张勾选和已展开的列表',true);
 
     await input(p,'image-min','640','change');
-    for (const title of ['Avatar poster','新头像分享 / 徽章设计稿','评论区配图','Breakpoint','Retina']) assert.ok((await names()).includes(title),title);
+    for (const title of ['format.png','design.png','comment.png','breakpoint.png','density.png']) assert.ok((await names()).includes(title),title);
     await input(p,'image-sort','page','change');await input(p,'image-min','0','change');
     const folded=await p.eval('groups.filter(g=>g.noise).map(g=>g.tracks[0].record.url)');
     for (const url of [garb,flag,...['action.png','glyph.png','plain.svg'].map(name=>site.origin+'/'+name)]) assert.ok(folded.includes(url),url);
@@ -115,7 +116,7 @@ test('响应式正文图、跨域补抓与动态背景',async t=>{
     await check(p,'groups.some(g=>g.tracks[0].record.url.endsWith("/glyph.png") && g.noise)');
     assert.ok(!await p.eval(byName('Vector artwork')+'.noise'));
     await p.eval('$id("small-images").open=true');await check(p,'$id("small-image-cards").children.length>=5');
-    await input(p,'image-format','GIF','change');assert.deepEqual(await names(),['Comment animation']);
+    await input(p,'image-format','GIF','change');assert.deepEqual(await names(),['motion.gif']);
     t.check('无 Timing MIME 的跨域 GIF 可按格式筛出；高分屏按钮、外链 SVG、装扮与话题图标折叠，标题含头像或 Avatar 的大图和评论动图仍在主列表',true);
 
     const world=await until(()=>page.isolated(browser.extId));

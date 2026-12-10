@@ -6,24 +6,26 @@ const {call,click,input,panel,check}=require('./lib/bili-batch');
 const {png}=require('./lib/images');
 
 test('图片主列表、折叠区、网页定位与响应式画廊',async t=>{
+    const readerName='1537436ff4618d35a13b0f6699d54f03-秋日首页横幅.png';
+    const readerPath='/'+encodeURIComponent(readerName);
     const files={
         '/pixel.png':png(1,1),'/tiny.png':png(22,24),'/rule.png':png(450,2),'/profile_images/a.png':png(180,180),
-        '/badge.png':png(32,32),'/emote/one.png':png(100,100),'/bfs/face/face.png':png(300,300),
-        '/cover.png':png(720,360),'/reader.png':png(480,320),'/scene.png':png(820,420),'/comment.png':png(240,180),
+        '/badge.png':png(32,32),'/member.png':png(160,160),'/emote/one.png':png(100,100),'/bfs/face/face.png':png(300,300),
+        '/cover.png':png(720,360),[readerPath]:png(480,320),'/scene.png':png(820,420),'/comment.png':png(240,180),
         '/off-page.png':png(580,490),'/unmounted.png':png(18,23,90,'metadata '.repeat(130))
     };
     const icon=png(16,16), header=Buffer.alloc(22);
     header.writeUInt16LE(1,2); header.writeUInt16LE(1,4); header[6]=header[7]=16;
     header.writeUInt16LE(1,10); header.writeUInt16LE(32,12); header.writeUInt32LE(icon.length,14); header.writeUInt32LE(22,18);
     files['/favicon.ico']=Buffer.concat([header,icon]);
-    // Two GIF frames on a 120 × 90 logical screen, independent of CSS box dimensions.
-    const gif=Buffer.from('47494638396178005a00800000000000ffffff21f90400080000002c000000000100010000020244010021f90400080000002c00000000010001000002024c01003b','hex');
+    // Two GIF frames on a 31 × 24 logical screen, independent of CSS box dimensions.
+    const gif=Buffer.from('4749463839611f001800800000000000ffffff21f90400080000002c000000000100010000020244010021f90400080000002c00000000010001000002024c01003b','hex');
     const site=await serve((req,res,u)=>{
         if (u.pathname==='/small') return html(res,'<img id="only" src="/tiny.png">');
-        if (u.pathname==='/page') return html(res,'<style>.scene{width:150px;height:95px;background:url("/scene.png")} img{max-width:150px}video{width:170px}svg{width:26px;height:26px}</style>'+
-            '<img src="/pixel.png"><img src="/rule.png"><img id="avatar" src="/profile_images/a.png"><img src="/bfs/face/face.png"><img src="/badge.png"><img src="/favicon.ico"><img src="/emote/one.png"><img id="icon" src="/button.svg">'+
-            '<article><img id="reader" alt="Reader photo" src="/reader.png"><div id="scene" class="scene" aria-label="Scene"></div><video id="poster" aria-label="Poster" poster="/cover.png"></video>'+
-            '<img alt="Comment attachment" src="/comment.png"><img alt="Animation" src="/dance.gif"></article><svg id="vector" aria-label="Arrow" viewBox="0 0 24 24"><path d="M2 2 L20 20 L2 20Z"/></svg>'+
+        if (u.pathname==='/page') return html(res,'<script>document.title="Texture catalog"</script><style>.scene{width:150px;height:95px;background:url("/scene.png")} img{max-width:150px}video{width:170px}svg{width:26px;height:26px}</style>'+
+            '<img src="/pixel.png"><img src="/rule.png"><img id="avatar" src="/profile_images/a.png"><img src="/bfs/face/face.png"><img src="/badge.png"><img alt="用户头像" src="/member.png"><img src="/favicon.ico"><img src="/emote/one.png"><img id="icon" src="/button.svg">'+
+            '<article><img id="reader" alt="Reader photo" src="'+readerPath+'"><div id="scene" class="scene" aria-label="Scene"></div><video id="poster" aria-label="Poster" poster="/cover.png"></video>'+
+            '<img alt="Comment attachment" src="/comment.png"><img alt="Image" src="/dance.gif"></article><figure><svg id="vector" aria-label="Image 2" viewBox="0 0 24 24"><path d="M2 2 L20 20 L2 20Z"/></svg><figcaption>Arrow</figcaption></figure>'+
             '<video src="/movie.mp4" preload="auto" muted></video>');
         if (u.pathname==='/button.svg') { send(req,res,Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24"><circle cx="12" cy="12" r="10"/></svg>'),'image/svg+xml');return true; }
         if (u.pathname==='/dance.gif') {send(req,res,gif,'image/gif');return true;}
@@ -38,18 +40,34 @@ test('图片主列表、折叠区、网页定位与响应式画廊',async t=>{
     const byName=name=>'Array.from(rows.values()).find(r=>r.node.querySelector("h3").textContent==='+JSON.stringify(name)+')';
     const byUrl=end=>'groups.find(g=>g.tracks.some(t=>t.record.url.endsWith('+JSON.stringify(end)+')))';
     await act('selectFilter("image")');
-    await check(p,'groups.filter(g=>g.noise).length===8 && frames.get(0).items.some(p=>p.role==="background")');
-    assert.deepEqual(await mainNames(),['Reader photo','Scene','Poster','Comment attachment','Animation']);
+    await check(p,'groups.filter(g=>g.noise).length===9 && frames.get(0).items.some(p=>p.role==="background")');
+    assert.deepEqual(await mainNames(),[readerName,'scene.png','cover.png','comment.png','dance.gif']);
     assert.equal(await p.eval('filterButtons.get("image").textContent.split(" ").pop()'),'5');
     assert.equal(await p.eval('filterButtons.get("all").textContent.split(" ").pop()'),'6');
     await act('$id("small-images").querySelector("summary").click()');
-    await check(p,'$id("small-image-cards").children.length===8');
+    await check(p,'$id("small-image-cards").children.length===9');
     t.check('像素、分隔线、头像、徽章、小表情、favicon 与 SVG 可展开；主计数只含正文图、评论配图和动图',true);
     async function pickPage(selector,title) {
         await click(p,'pick');
-        const [x,y]=await call(page,s=>{const n=document.querySelector(s); n.scrollIntoView({block:'center'});const r=n.getBoundingClientRect();return [r.left+r.width/2,r.top+r.height/2];},selector);
+        const [x,y]=await call(page,async s=>{
+            const node=document.querySelector(s);
+            node.scrollIntoView({block:'center',behavior:'instant'});
+            await new Promise(requestAnimationFrame);
+            const r=node.getBoundingClientRect();
+            return [r.left+r.width/2,r.top+r.height/2];
+        },selector);
+        // The page receives picker mode through its port after the sidebar button returns.
+        assert.ok(await until(async()=>{
+            await page.send('Input.dispatchMouseEvent',{type:'mouseMoved',x,y});
+            return call(page,s=>{
+                const target=document.querySelector(s).getBoundingClientRect();
+                const outline=document.querySelector('[data-snag-outline]')?.getBoundingClientRect();
+                return outline && Math.abs(outline.top-target.top)<2 && Math.abs(outline.left-target.left)<2;
+            },selector);
+        }),'Picker highlights '+selector);
         await page.click(x,y);
-        await check(p,'!$id("selection-tools").hidden && $id("cards").children.length===1 && !!'+byName(title));
+        const matched=await until(()=>p.eval('!$id("selection-tools").hidden && $id("cards").children.length===1 && !!'+byName(title)));
+        assert.ok(matched,selector+' expected '+title+'; displayed '+JSON.stringify(await mainNames()));
     }
     async function locate(title,selector) {
         await act(byName(title)+'.node.querySelector(".locate").click()');
@@ -61,21 +79,24 @@ test('图片主列表、折叠区、网页定位与响应式画廊',async t=>{
     await pickPage('#icon','button.svg');
     let before=b.files(); await act(byName('button.svg')+'.node.querySelector(".download").click()');
     assert.match((await b.download(before,8000)).toString(),/<circle/);
-    await pickPage('#vector','Arrow');
-    before=b.files(); await act(byName('Arrow')+'.node.querySelector(".download").click()');
+    await pickPage('#vector','Arrow.svg');
+    before=b.files(); await act(byName('Arrow.svg')+'.node.querySelector(".download").click()');
     assert.match((await b.download(before,8000)).toString(),/<path/);
+    assert.ok(b.files().includes('Arrow.svg'));
     const texture=png(90,80,17,'x'.repeat(850000));
     await call(page,encoded=>{
-        const box=document.createElement('div');box.id='local-texture';box.setAttribute('aria-label','Local texture');
-        const blob=new Blob([Uint8Array.from(atob(encoded),c=>c.charCodeAt(0))]);
+        const box=document.createElement('div');box.id='local-texture';box.setAttribute('aria-label','图片 2');
+        const blob=new Blob([Uint8Array.from(atob(encoded),c=>c.charCodeAt(0))],{type:'image/jpeg'});
         box.style.cssText='width:90px;height:80px;background-image:url('+URL.createObjectURL(blob)+')';
         document.body.append(box);
     },texture.toString('base64'));
-    await pickPage('#local-texture','Local texture');
-    before=b.files(); await act(byName('Local texture')+'.node.querySelector(".download").click()');
+    await pickPage('#local-texture','Texture catalog.png');
+    before=b.files(); await act(byName('Texture catalog.png')+'.node.querySelector(".download").click()');
     assert.deepEqual(await b.download(before,8000),texture);
-    await pickPage('#scene','Scene'); await locate('Scene','#scene');
-    await pickPage('#poster','Poster'); await locate('Poster','#poster');
+    assert.ok(b.files().includes('Texture catalog.png'));
+    t.check('内联 SVG 采用图注，Blob 图片跳过带序号的泛称并采用网页标题，误标 JPEG 的 PNG 仍按显示名保存为 PNG',true);
+    await pickPage('#scene','scene.png'); await locate('scene.png','#scene');
+    await pickPage('#poster','cover.png'); await locate('cover.png','#poster');
     await act('selectFilter("image");$id("small-images").open=false');
     t.check('真实网页点选可单独查看并保存外链和内联 SVG，样式表背景与视频封面均可点选、定位',true);
     await page.eval('Promise.all(["/off-page.png","/unmounted.png"].map(url=>fetch(url).then(r=>r.arrayBuffer())))');
@@ -86,31 +107,31 @@ test('图片主列表、折叠区、网页定位与响应式画廊',async t=>{
     await act("Array.from(rows.values()).find(r=>r.group.tracks[0].record.url.endsWith('/unmounted.png'))?.node.scrollIntoView()");
     await check(p,byUrl('/unmounted.png')+'.noise && '+byUrl('/unmounted.png')+'.tracks[0].image.width===18');
     await input(p,'image-sort','pixels','change');
-    assert.equal((await mainNames())[0],'Scene');
+    assert.equal((await mainNames())[0],'scene.png');
     await input(p,'image-sort','size','change');
     assert.ok(await p.eval('Array.from($id("cards").children).map(n=>Array.from(rows.values()).find(r=>r.node===n).group.tracks[0].image.size).every((n,i,a)=>!i || a[i-1]>=n)'));
-    await input(p,'image-format','GIF','change');assert.deepEqual(await mainNames(),['Animation']);
+    await input(p,'image-format','GIF','change');assert.deepEqual(await mainNames(),['dance.gif']);
     await click(p,'multi'); await click(p,'select-all');
     assert.equal(await p.eval('selections.size'),1);
     await input(p,'image-format','','change');await input(p,'image-min','640','change');
-    assert.deepEqual((await mainNames()).sort(),['Poster','Scene']);
-    await act(byName('Scene')+'.node.querySelector(".caption").click()');assert.equal(await p.eval('selections.size'),2);
+    assert.deepEqual((await mainNames()).sort(),['cover.png','scene.png']);
+    await act(byName('scene.png')+'.node.querySelector(".caption").click()');assert.equal(await p.eval('selections.size'),2);
     await click(p,'select-all');assert.equal(await p.eval('selections.size'),3);
     await input(p,'image-min','0','change');await click(p,'multi');
     t.check('网络图片解码后补齐分辨率并重新分层，尺寸与体积排序、GIF/长边筛选、整格勾选和全选均有效',true);
-    const longTitle='1537436ff4618d35a13b0f6699d54f03-秋日首页横幅';
+    const caption='秋天的芦苇滩和远处的山脉，是读者拍下的长幅插图';
     await call(page,title=>{
         const photo=document.getElementById('reader');
         photo.alt=title; photo.dataset.original='/reader-full.png';
-    },longTitle);
+    },caption);
     await input(p,'image-sort','page','change');
-    await check(p,'$id("cards").firstElementChild.querySelector("h3").textContent==='+JSON.stringify(longTitle)+' && $id("cards").firstElementChild.innerText.includes(i18n.imageOriginalAvailable)');
+    await check(p,'$id("cards").firstElementChild.querySelector("h3").textContent==='+JSON.stringify(readerName)+' && $id("cards").firstElementChild.innerText.includes(i18n.imageOriginalAvailable)');
     assert.ok(!await p.eval('$id("cards").children[1].innerText.includes(i18n.imageOriginalAvailable)'));
-    assert.equal(await p.eval('$id("cards").firstElementChild.querySelector("h3").title'),longTitle);
+    assert.equal(await p.eval('$id("cards").firstElementChild.querySelector("h3").title'),readerName);
     before=b.files();
-    await act(byName('Scene')+'.node.querySelector(".download").click()');
+    await act(byName('scene.png')+'.node.querySelector(".download").click()');
     assert.deepEqual(await b.download(before,8000),files['/scene.png']);
-    await check(p,'$id("downloads-toggle").dataset.state==="done" && '+byName('Scene')+'.node.querySelector(".download-state").matches(":empty") && !'+byName('Scene')+'.node.querySelector(".download").disabled');
+    await check(p,'$id("downloads-toggle").dataset.state==="done" && '+byName('scene.png')+'.node.querySelector(".download-state").matches(":empty") && !'+byName('scene.png')+'.node.querySelector(".download").disabled');
     for (const width of [300,400,600]) {
         await p.send('Emulation.setDeviceMetricsOverride',{width,height:780,deviceScaleFactor:1,mobile:false});
         for (const theme of ['light','dark']) {

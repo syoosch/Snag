@@ -5,10 +5,21 @@ const ImageViewer = (() => {
     const control = name => document.getElementById('viewer-' + name);
     const check = control('select'), prev = control('prev'), next = control('next');
     let mainList = [], smallList = [], small = false;
-    let keys = [], currentKey, stopPreview, displayedUrl;
+    let keys = [], currentKey, stopPreview, displayedUrl, originalSource;
     const list = () => small ? smallList : mainList;
     const current = () => list().find(group => group.key === currentKey);
 
+    function updateTitle(group) {
+        const track = group.tracks[0];
+        const name = originalSource && !G.TitleName && track.image?.savedName === undefined ?
+            SnagImageSources.filename({...SidebarImages.naming(group,track),...originalSource}) : title(group,track.record);
+        const heading = control('title');
+        if (heading.textContent !== name) {
+            heading.textContent = name;
+            heading.title = name;
+            control('image').alt = name;
+        }
+    }
     function load(group, original = false) {
         stopPreview?.();
         const track = group.tracks[0], record = track.record;
@@ -16,10 +27,8 @@ const ImageViewer = (() => {
         img.hidden = true;
         img.removeAttribute('src');
         displayedUrl = record.url;
-        const name = title(group, record);
-        control('title').textContent = name;
-        control('title').title = name;
-        img.alt = name;
+        originalSource = undefined;
+        updateTitle(group);
         control('meta').textContent = '';
         control('status').textContent = i18n.sidePreviewLoading;
         control('original').hidden = !group.originals?.length;
@@ -28,6 +37,10 @@ const ImageViewer = (() => {
             img.hidden = !values;
             if (!values) return;
             const captured = url === record.url ? track.image : null;
+            if (original && (url !== record.url || values.serverName || values.responseUrl && values.responseUrl !== record.url)) {
+                originalSource = {url:values.responseUrl || url,serverName:values.serverName,type:values.type};
+                updateTitle(current() || group);
+            }
             const format = values.type ? SnagFormat.extension({type:values.type}).toUpperCase() : captured?.format;
             control('meta').textContent = [
                 original && !group.originals.includes(url) && i18n.imageUsedCapture,
@@ -68,7 +81,7 @@ const ImageViewer = (() => {
         stopPreview = null;
         control('image').removeAttribute('src');
         keys = [];
-        currentKey = displayedUrl = undefined;
+        currentKey = displayedUrl = originalSource = undefined;
         dialog.close();
         if (!restore) return;
         if (index >= limit) {
@@ -100,7 +113,7 @@ const ImageViewer = (() => {
             load(available.get(currentKey));
         } else if (displayedUrl !== available.get(currentKey).tracks[0].record.url) {
             load(available.get(currentKey));
-        }
+        } else updateTitle(available.get(currentKey));
         control('original').hidden = !available.get(currentKey).originals?.length;
         syncControls();
     }

@@ -5,6 +5,7 @@ const fs = require('node:fs');
 const {launch, fixture, intercept, until, test} = require('./lib/harness');
 
 const {boxes, videoCodec, pictureInfo} = require('./lib/mp4');
+const {track,tracks,sampleTime} = require('./lib/clip-fixtures');
 
 // Split real fragmented MP4s at their advertised box lengths, just as a player
 // can pass initialization and media chunks to separate MSE buffers.
@@ -56,6 +57,7 @@ function fixturePlayer(response,scenario) {
     }) : Promise.resolve();
     async function appendTrack(kind,type) {
         const buffer = source.addSourceBuffer(type);
+        if (scenario === 'delayed' && kind === 'audio') buffer.timestampOffset = 0.952;
         async function load(query) {
             const parts = await fetch('/parts/'+kind+query).then(r=>r.json());
             for (const str of parts) {
@@ -115,6 +117,7 @@ test('YouTube 高清分段、原声与清理',async t => {
             }
             if (scenario === 'wrong-rate' && parts === picture) parts = slow;
             if (scenario === 'webm') parts = parts === picture ? webmPicture : webmSound;
+            if (scenario === 'delayed' && parts === sound) parts=parts.slice(0,5);
             if (scenario === 'pending' || scenario === 'truncated') parts = parts.slice(0,3);
             return ['application/json',JSON.stringify(parts.map(data=>data.toString('base64')))];
         }
@@ -174,14 +177,25 @@ test('YouTube 高清分段、原声与清理',async t => {
     await b.sw.eval('globalThis.nativeUpdate=chrome.tabs.update.bind(chrome.tabs);chrome.tabs.update=async(id,opts)=>{'+
         'if(opts.url?.includes("#snag-segments="))await new Promise(ok=>{globalThis.heldHelper=id;globalThis.releaseHelper=ok});return nativeUpdate(id,opts)}');
     const jobs = () => panel.eval('mediaCommand("list")');
-    async function begin(scenario) {
+    async function begin(scenario,clip) {
         for (const job of await jobs()) if (job.state === 'done') await panel.eval('mediaCommand("clear",{id:'+JSON.stringify(job.id)+'})');
         await b.sw.eval('globalThis.heldHelper=null');
         const before = await b.pages(/.*/), active = await b.sw.eval('chrome.tabs.query({active:true,lastFocusedWindow:true}).then(a=>a[0]?.id)');
-        assert.ok(await until(()=>panel.eval('(()=>{const button='+card+'?.querySelector(".download:enabled");'+
-            'if (!button?.textContent.includes("1080p60")) return false; button.click(); return true})()')),'1080p60 download is ready');
+        assert.ok(await until(()=>panel.eval(field('.download')+'?.textContent.includes("1080p60") && !'+field('.download')+'?.disabled')),'1080p60 download is ready');
+        if (clip) {
+            await panel.eval(field('.download-modes summary')+'.click();'+field('.open-clip')+'.click()');
+            assert.ok(await panel.eval('document.getElementById("clip-dialog").open'));
+            await panel.eval('document.getElementById("clip-start").value='+JSON.stringify(String(clip.start))+
+                ';document.getElementById("clip-end").value='+JSON.stringify(String(clip.end))+
+                ';document.getElementById("clip-form").dispatchEvent(new Event("input"));document.getElementById("clip-save").click()');
+        } else await panel.eval(field('.download')+'.click()');
         const helperId = await until(()=>b.sw.eval('globalThis.heldHelper'));
         assert.ok(helperId,JSON.stringify(await jobs()));
+        if (clip) {
+            const activeJob=(await jobs()).find(j=>j.state==='downloading' && j.clip);
+            assert.equal(activeJob?.clipStrategy,'full');
+            assert.ok(await until(()=>panel.eval(field('.download-state')+'.textContent.includes(i18n.mediaClipFullDownload)')));
+        }
         const tab = await b.sw.eval('chrome.tabs.get('+helperId+')');
         assert.equal(tab.active,false);
         assert.equal(await b.sw.eval('chrome.tabs.query({active:true,lastFocusedWindow:true}).then(a=>a[0]?.id)'),active);
@@ -214,6 +228,31 @@ test('YouTube 高清分段、原声与清理',async t => {
     assert.deepEqual(lowRequests,[]);
     await cleaned(helperId);
     t.check('保存文件实际解码为 1920×1080、180 帧 / 3 秒，有可解码的测试音，原页播放位置未动',true);
+    const beforeClip=b.files(), clipJob=await begin('normal',{start:1.26,end:2.28});
+    const clipped=await b.download(beforeClip,20000);
+    assert.ok(clipped,JSON.stringify(await jobs()));
+    const clipInfo=pictureInfo(clipped);
+    assert.equal(videoCodec(clipped),'avc1');
+    assert.ok(Math.abs(clipInfo.fps-60)<0.1 && Math.abs(clipInfo.seconds-1.28)<0.04,JSON.stringify(clipInfo));
+    const soundAndPicture=await page.eval('(async()=>{const bytes=Uint8Array.from(atob('+JSON.stringify(clipped.toString('base64'))+'),c=>c.charCodeAt(0));'+
+        'const ctx=new OfflineAudioContext(1,48000,48000), a=await ctx.decodeAudioData(bytes.buffer.slice(0));'+
+        'const url=URL.createObjectURL(new Blob([bytes],{type:"video/mp4"})), v=document.createElement("video");'+
+        'try {await new Promise((ok,bad)=>{v.onloadeddata=ok;v.onerror=bad;v.src=url});return [v.videoWidth,v.videoHeight,a.duration,a.getChannelData(0).some(x=>Math.abs(x)>0.01)]}finally{URL.revokeObjectURL(url)}})()');
+    assert.deepEqual(soundAndPicture.slice(0,2),[1920,1080]);
+    assert.ok(Math.abs(soundAndPicture[2]-clipInfo.seconds)<0.06 && soundAndPicture[3],JSON.stringify(soundAndPicture));
+    assert.equal(await page.eval('document.querySelector("video").currentTime'),0);
+    assert.ok(await panel.eval(field('.file-size')+'.textContent!==bytes('+clipped.length+')'));
+    assert.deepEqual(lowRequests,[]);
+    await cleaned(clipJob.helperId);
+    t.check('无公开清单时提示完整缓冲后截取，保留 1080p60、可解码声音和主页整片元数据，原页播放位置未动',true);
+    const beforeDelay=b.files(), delayed=await begin('delayed',{start:1.26,end:2.28});
+    const delayClip=await b.download(beforeDelay,20000);
+    assert.ok(delayClip,JSON.stringify(await jobs()));
+    const firstSound=tracks(delayClip).soun.first;
+    const soundTime=sampleTime(track('sound',48000,577024),firstSound,0.048);
+    assert.ok(Math.abs(soundTime+0.952-1)<0.025,'audio packet at '+soundTime);
+    await cleaned(delayed.helperId);
+    t.check('缓冲音轨存在网页时间偏移时，片段采用播放器时间，首个声音包与视频关键帧对齐',true);
     await page.eval('document.querySelector(".ytp-settings-menu").remove();document.dispatchEvent(new Event("yt-navigate-finish"))');
     const beforeWebm = b.files(), webm = await begin('webm');
     const webmFile = await b.download(beforeWebm,16000);

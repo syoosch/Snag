@@ -11,7 +11,10 @@ function receiveJobs(jobs) {
     mediaJobs = jobs || [];
     for (const job of mediaJobs) {
         const image=job.result?.image;
-        if (job.tabId===tabId && image) SidebarImages.measure(image.url,{...(image.type && {type:image.type}),size:job.result.size});
+        if (job.tabId!==tabId || !image) continue;
+        SidebarImages.measure(image.url,{...(image.type && {type:image.type}),size:job.result.size});
+        if (job.sourceUrl && job.sourceUrl === sourcePageUrl) SidebarImages.measure(image.sourceUrl || image.url,
+            {savedPage:job.sourceUrl,savedName:image.name,savedExt:job.result.ext});
     }
     scheduleRender();
     globalThis.BiliWorkbench?.jobsChanged();
@@ -25,7 +28,7 @@ chrome.runtime.onMessage.addListener(msg => {
     if (msg.mediaTarget === 'sidebar') receiveMediaSnapshot(msg);
 });
 function mediaFile(track,group,page) {
-    const record = downloadData(track);
+    const record = group.kind === 'image' ? track.record : downloadData(track);
     const headers = {...record.requestHeaders};
     const point = group.point, frame = frames.get(record.frameId ?? point?.frameId);
     let pageReferrerPolicy;
@@ -93,18 +96,24 @@ function startAttachmentBatch(groups,destination) {
 function startAttachment(group,destination) {
     return destination ? startAttachmentBatch([group],destination) : withDestination(false,null,target=>startAttachmentBatch([group],target));
 }
-function imageRequest(group) {
-    const track = choice(group), data = downloadData(track);
+function imageRequest(group,versions) {
+    const track = choice(group);
     const file = track.record.inline ? {url:track.record.url,inline:true,ext:SnagFormat.extension(track.record),kind:'image'} :
-        {...mediaFile(track,group),imageVersions:imageFiles(group)};
-    return {key:track.key,title:G.TitleName && data.downFileName || title(group,track.record,data.downFileName),file};
+        {...mediaFile(track,group),imageVersions:versions || imageFiles(group)};
+    const components = imageName(group,track,true).split('/');
+    const title = components.pop();
+    if (components.length) file.templateDirectory = components.join('/');
+    if (!G.TitleName) file.imageNaming = SidebarImages.naming(group,track);
+    return {key:track.key,title,file};
 }
 function imageBatchItems(images,numbered) {
-    if (!numbered) return images.map(imageRequest);
+    if (!numbered) return images.map(group=>imageRequest(group));
     const width = Math.max(3,String(images.length).length);
     return images.slice().sort((a,b) => SidebarImages.compare(a,b,'page')).map((group,index) => {
         const item = imageRequest(group);
-        item.title = String(index+1).padStart(width,'0') + ' - ' + item.title;
+        const prefix = String(index+1).padStart(width,'0') + ' - ';
+        item.title = prefix + item.title;
+        if (item.file.imageNaming) item.file.imageNaming.prefix = prefix;
         return item;
     });
 }
@@ -123,19 +132,35 @@ function usesSeparateAudio(group,track) {
 function defaultAudioTrack(group) {
     return group.tracks.find(t => t.kind === 'audio' && t.defaultAudio) || group.tracks.find(t => t.kind === 'audio');
 }
-async function startMedia(group,mode = 'full',retryJob,destination,replacesFileId) {
+async function startMedia(group,mode = 'full',retryJob,destination,replacesFileId,clip = retryJob?.clip) {
     if (tierRequests.get(group.key)?.pending) return;
-    if (!destination) return withDestination(false,null,target => startMedia(group,mode,retryJob,target,replacesFileId));
     const track = choice(group), id = tabId;
+    if (!destination) return withDestination(false,null,target => {
+        if (clip) {
+            const current = groups.find(g => g.key === group.key);
+            if (id !== tabId || !current || choice(current)?.key !== track.key) throw new Error(i18n.mediaClipSourceChanged);
+            return startMedia(current,mode,retryJob,target,replacesFileId,clip);
+        }
+        return startMedia(group,mode,retryJob,target,replacesFileId,clip);
+    });
     if (retryJob && (retryJob.tabId !== id || retryJob.key !== track.key || retryJob.mode !== mode)) return;
     const source = {sourceUrl:sourcePageUrl,sourceIncognito:sourcePagePrivate,replacesFileId};
+    if (clip) {
+        if (group.rawSegment || group.playerOnly || !['audio','video'].includes(group.kind)) throw new Error(i18n.mediaClipInvalid);
+        source.duration = ClipPanel.duration(group,track);
+        if (!MediaClip.valid(clip,source.duration)) throw new Error(i18n.mediaClipInvalid);
+        source.clip = clip;
+        if (usesSeparateAudio(group,track) || track.segments) source.clipPlayerClock = true;
+        source.clipQuality = track.streamQuality || {codec:track.codec,height:track.shortEdge || track.segments?.height,fps:track.fps};
+    }
     const submit = data => {
         const request = {...source,...data};
         return retryJob ? mediaCommand('retry',{id:retryJob.id,request}) : mediaCommand('start',{request});
     };
-    if (track.record.inline && group.kind === 'image') {
-        const {file,key,title} = imageRequest(group);
-        return submit({tabId:id,windowId,key,title,mode,files:[file],saveAs:destination.saveAs,destination});
+    if (group.kind === 'image') {
+        const versions = !track.record.inline && await eligibleImageFiles(group);
+        const {file,key,title} = imageRequest(group,versions);
+        return submit({tabId:id,windowId,key,title,mode,files:[file],saveAs:destination.saveAs,destination,imageBatch:destination.imageBatch});
     }
     if (track.segments) {
         return submit({tabId:id,windowId,key:track.key,title:title(group,track.record),mode,
@@ -148,14 +173,20 @@ async function startMedia(group,mode = 'full',retryJob,destination,replacesFileI
         if (id !== tabId) return;
         render();
         const updated = groups.find(g => g.key === group.key);
-        if (updated?.tracks.some(t => t.kind === 'audio')) return startMedia(updated,mode,retryJob,destination,replacesFileId);
+        if (updated?.tracks.some(t => t.kind === 'audio') && (!clip || choice(updated)?.key === track.key))
+            return startMedia(updated,mode,retryJob,destination,replacesFileId,clip);
         say(i18n.mediaNoAudio); return;
     }
     const pair = group.kind === 'video' && !!sound && sound !== track;
     const tracks = pair && mode === 'audio' ? [sound] : pair && mode === 'full' ? [track,sound] : [track];
     const page = group.biliId ? await chrome.tabs.get(id) : null;
     const files = tracks.map(t => mediaFile(t,group,page));
-    if (group.kind==='image' && track.image) files[0].imageVersions=await eligibleImageFiles(group);
+    if (clip) for (const [i,t] of tracks.entries()) {
+        if (t.indexRange && t.initRange) {
+            files[i].indexRange = t.indexRange;
+            files[i].initRange = t.initRange;
+        }
+    }
     const data = downloadData(track);
     const name = G.TitleName && data.downFileName || title(group,track.record,data.downFileName);
     await submit({tabId:id,windowId,key:track.key,title:name,mode,files,saveAs:destination.saveAs,destination,imageBatch:destination.imageBatch});
@@ -165,7 +196,14 @@ function mainDownloadMode(group,track) {
     return group.kind === 'audio' && (group.biliId || track.separate) ? 'audio' : 'full';
 }
 function progressLabel(job,compact = false) {
+    const phase = transferLabel(job,compact);
+    if (!job.clip || job.state !== 'downloading' || !job.clipStrategy) return phase;
+    const strategy = {segments:i18n.mediaClipSegments,prefix:i18n.mediaClipPrefixDownload,full:i18n.mediaClipFullDownload}[job.clipStrategy];
+    return [phase,strategy].join(' · ');
+}
+function transferLabel(job,compact) {
     if (job.state === 'queued') return i18n.mediaQueued;
+    if (job.state === 'processing' && job.clip) return i18n.mediaClipProcessing;
     if (job.state === 'processing') return job.mode === 'full' ? i18n.mediaMerging : i18n.mediaExtracting;
     if (job.state === 'saving') return i18n.mediaSaving;
     if (job.state === 'done') return i18n.downloaded;
@@ -200,7 +238,8 @@ function jobButton(box,label,icon) {
     return button;
 }
 function jobActions(box,job,retry) {
-    const parts = [progressLabel(job)];
+    const marker = job.clip ? MediaClip.marker(job.clip)+' ' : '';
+    const parts = [marker+progressLabel(job)];
     if (job.state === 'downloading' && job.totalParts) parts.push(bytes(job.bytes));
     const text = parts.filter(Boolean).join(' · '), active = activeJob(job);
     const continuing = active && box.firstElementChild && box.dataset.activeJob === job.id;
@@ -208,7 +247,7 @@ function jobActions(box,job,retry) {
     if (message.title !== text) {
         message.title = text;
         if (job.state === 'downloading' && box.closest('.resource-tools')) {
-            const compact = el('span',progressLabel(job,true),'job-compact');
+            const compact = el('span',marker+progressLabel(job,true),'job-compact');
             compact.setAttribute('aria-hidden','true');
             message.replaceChildren(el('span',text,'job-full'),compact);
         } else message.textContent = text;
@@ -232,21 +271,50 @@ function jobActions(box,job,retry) {
     } else action(i18n.mediaCancel,() => mediaCommand('cancel',{id:job.id}),'close');
     if (restoreFocus) (box.querySelector('button') || box.closest('.resource')?.querySelector('.download'))?.focus({preventScroll:true});
 }
-function cardJob(track) {
+function cardJobs(track) {
     const matching = mediaJobs.filter(j => j.tabId === tabId && j.key === track.key);
-    const job = matching.findLast(activeJob) || matching.at(-1);
-    return job?.state === 'done' ? undefined : job;
+    const whole = matching.filter(j => !j.clip);
+    const latest = whole.findLast(activeJob) || whole.at(-1);
+    return matching.filter(j => j.clip ? activeJob(j) || j.state === 'failed' : j === latest && j.state !== 'done');
+}
+function cardJobActions(status,jobs,row) {
+    function render(box,job) {
+        jobActions(box,job,() => job.attachment ? mediaCommand('retry',{id:job.id}) : startMedia(row.group,job.mode,job));
+    }
+    if (!jobs.some(j => j.clip)) {
+        delete status.dataset.clips;
+        render(status,jobs[0]);
+        return;
+    }
+    status.dataset.clips = '';
+    delete status.dataset.activeJob;
+    const ids = new Set(jobs.map(j => j.id));
+    const restoreFocus = status.contains(document.activeElement);
+    for (const child of [...status.childNodes]) if (!ids.has(child.dataset?.jobId)) child.remove();
+    for (const job of jobs) {
+        let box = [...status.children].find(child => child.dataset.jobId === job.id);
+        if (!box) {
+            box = el('div',null,'clip-job-state');
+            box.dataset.jobId = job.id;
+            status.append(box);
+        }
+        box.dataset.state = job.state;
+        render(box,job);
+    }
+    if (restoreFocus && !status.contains(document.activeElement)) status.querySelector('button')?.focus({preventScroll:true});
 }
 function attachDownloadModes(row) {
     const menu = row.node.querySelector('.download-modes');
     const toggle = menu.querySelector('summary');
     toggle.title = i18n.mediaChoose;
     toggle.setAttribute('aria-label',i18n.mediaChoose);
-    for (const entry of menu.querySelectorAll('button')) {
+    for (const entry of menu.querySelectorAll('[data-mode]')) {
         const mode = entry.dataset.mode;
         entry.textContent = mode === 'audio' ? i18n.mediaAudioOnly : i18n.mediaVideoOnly;
         entry.onclick = () => { menu.open = false; startMedia(row.group,mode).catch(error => say(error.message)); };
     }
+    menu.querySelector('.open-clip').onclick = () => { menu.open = false; ClipPanel.open(row); };
+    menu.addEventListener('toggle',() => { if (menu.open) ClipPanel.inspect(row); });
     menu.addEventListener('keydown',e => {
         if (e.key === 'Escape') { menu.open = false; toggle.focus(); }
     });
