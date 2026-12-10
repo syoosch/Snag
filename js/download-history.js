@@ -10,7 +10,8 @@ const SnagDownloadHistory = (() => {
     const revisions = new Map();
     const live = new Set(), savingUrls = new Set(), savingIds = new Set();
     const nativeId = id => 'browser-' + id;
-    let db, notifyTimer;
+    let db, notifyTimer, diskCheckTimer;
+    const pendingDiskChecks = new Set();
 
     function source(address) {
         try {
@@ -102,14 +103,19 @@ const SnagDownloadHistory = (() => {
         if (job.imageBatch) Object.assign(row,{imageBatch:job.imageBatch,batchTitle:job.batchTitle || '',
             imageIndex:old?.imageIndex ?? imageIndex,retryStored:!!job.retryStored});
         if (job.canRetry) row.canRetry = true;
-        if (row.fileId != null && row.fileId === old?.fileId && old.exists === false) row.exists = false;
+        function keepFileState(file,previous) {
+            if (file.fileId == null || file.fileId !== previous?.fileId || previous.exists == null) return;
+            file.exists = previous.exists;
+            if (previous.filename) file.filename = previous.filename;
+        }
+        keepFileState(row,old);
         if (job.rows) {
-            const unavailable = new Set(old?.rows?.filter(r => r.exists === false).map(r => r.fileId));
+            const saved = new Map(old?.rows?.map(r => [r.fileId,r]));
             row.rows = job.rows.map(r => {
                 const item = fields(r,['key','title','state','error','code','quality','codec','audioCodec','size','fileId','filename']);
                 if (item.fileId != null) {
                     drop(nativeId(item.fileId));
-                    if (unavailable.has(item.fileId)) item.exists = false;
+                    keepFileState(item,saved.get(item.fileId));
                 }
                 return item;
             });
@@ -173,7 +179,7 @@ const SnagDownloadHistory = (() => {
         const entry = {id,kind:'browser',fileId:item.id,state,filename:file,sourceUrl:parent.sourceUrl,
             site:parent.site || old?.site || source(item.url).site || '',
             title:metadata.title || old?.title || file.split(/[/\\]/).pop() || '',bytes:item.bytesReceived,total:item.totalBytes,
-            size:item.fileSize,canResume:item.canResume,exists:item.exists,error:item.error,
+            size:item.fileSize,canResume:item.canResume,exists:state === 'done' && old?.exists === false ? false : item.exists,error:item.error,
             startedAt:old?.startedAt || Date.parse(item.startTime) || Date.now(),private:!!(privateContext || item.incognito || metadata.sourceIncognito || old?.private)};
         if (terminal(state)) entry.endedAt = Date.parse(item.endTime) || old?.endedAt || Date.now();
         if (JSON.stringify(entry) === JSON.stringify(old)) return false;
@@ -188,12 +194,77 @@ const SnagDownloadHistory = (() => {
             return true;
         }
     }
+    // Search only the IDs in Snag's journal. A custom folder handle has no
+    // browser download ID. Its filename alone says nothing about availability.
+    function completedFiles(rows,unknownOnly = false) {
+        const ids = new Set();
+        for (const row of rows) {
+            for (const file of row.rows || [row]) {
+                if (file.state !== 'done' || file.exists === false || !Number.isInteger(file.fileId)) continue;
+                if (!unknownOnly || file.exists == null) ids.add(file.fileId);
+            }
+        }
+        return ids;
+    }
+    async function refreshFiles(ids) {
+        const results = new Map(), batch = [...ids];
+        if (!batch.length) return results;
+        // A large album should not enqueue hundreds of IPC requests at once.
+        for (let start = 0; start < batch.length; start += 32) {
+            await Promise.all(batch.slice(start,start+32).map(async id => {
+                try {
+                    const [item] = await chrome.downloads.search({id});
+                    const saved = item?.state === 'complete' && (!item.byExtensionId || item.byExtensionId === chrome.runtime.id);
+                    if (saved && typeof item.exists !== 'boolean') return;
+                    results.set(id,{exists:!!(saved && item.exists),filename:saved && item.filename});
+                } catch { /* A failed query gives no evidence that the file is missing. */ }
+            }));
+        }
+        function update(file) {
+            const result = results.get(file.fileId);
+            if (file.state !== 'done' || !result) return file;
+            // Chromium can briefly return a stale positive after removeFile.
+            // A completed download ID stays removed until a positive onChanged.
+            const exists = file.exists !== false && result.exists;
+            const filename = result.filename || file.filename;
+            if (file.exists === exists && file.filename === filename) return file;
+            return {...file,exists,filename};
+        }
+        for (const row of entries.values()) {
+            let next = update(row);
+            if (row.rows) {
+                const children = row.rows.map(update);
+                if (children.some((child,i) => child !== row.rows[i])) next = {...next,rows:children};
+            }
+            if (next !== row) {put(next,true); notify();}
+        }
+        return results;
+    }
+    function checkAfterBrowserScan(ids) {
+        for (const id of ids) pendingDiskChecks.add(id);
+        if (!pendingDiskChecks.size || diskCheckTimer) return;
+        // search() returns cached results and rate-limits disk scans to once
+        // every 10s. Give a newly moved file one fresh scan, even if show() or
+        // open() signaled success. onChanged delivers the eventual disk result.
+        diskCheckTimer = setTimeout(() => {
+            diskCheckTimer = null;
+            const check = [...pendingDiskChecks];
+            pendingDiskChecks.clear();
+            run(() => {
+                const current = completedFiles(entries.values());
+                return refreshFiles(check.filter(id => current.has(id)));
+            });
+        },11000);
+    }
     async function initialize() {
         await load();
         const native = [...entries.values()].filter(r => r.kind === 'browser' && !terminal(r.state));
         await Promise.all(native.map(refreshNative));
         const hostJobs = await chrome.runtime.sendMessage({mediaTarget:'host',op:'historySnapshot'}).catch(() => null);
         ingest(hostJobs?.value,true);
+        const completed = completedFiles(entries.values());
+        await refreshFiles(completed);
+        checkAfterBrowserScan(completed);
         // Finish removing any placeholders created by older versions that still have a live host.
         const cleared = [...entries.values()].filter(row => row.cleared);
         if (cleared.length) await releaseRecords(cleared);
@@ -223,11 +294,12 @@ const SnagDownloadHistory = (() => {
         run(async () => {
             const row = entries.get(nativeId(change.id));
             if (row && await refreshNative(row)) notify();
-            else if (!row && change.exists) markFileAvailability(change.id,change.exists.current);
+            if (typeof change.exists?.current === 'boolean') markFileAvailability(change.id,change.exists.current);
         });
     });
-    function markFileAvailability(id,exists) {
+    function markFileAvailability(id,exists,isPrivate) {
         for (const row of entries.values()) {
+            if (isPrivate != null && row.private !== isPrivate) continue;
             if (row.fileId === id && row.exists !== exists) {
                 const next = {...row,exists};
                 if (row.kind === 'browser' && !exists && !terminal(row.state)) Object.assign(next,{state:'interrupted',endedAt:Date.now(),canResume:false});
@@ -264,9 +336,14 @@ const SnagDownloadHistory = (() => {
         }
         return list.sort((a,b) => (b.endedAt || b.startedAt) - (a.endedAt || a.startedAt));
     }
-    async function list(isPrivate,overview) {
+    async function list(isPrivate,overview,refreshAll) {
         const visible = () => [...entries.values()].filter(row => !row.cleared && row.private === isPrivate);
         await Promise.all(visible().filter(r => r.kind === 'browser' && !terminal(r.state)).map(refreshNative));
+        if (!overview) {
+            const ids = completedFiles(visible(),!refreshAll);
+            if (refreshAll) checkAfterBrowserScan(ids);
+            await refreshFiles(ids);
+        }
         const results = groupImages(visible().map(row => ({...row,live:row.kind === 'browser' ? !terminal(row.state) : live.has(row.id),
             canRetry:!!(live.has(row.id) && row.canRetry || row.retryStored)})));
         if (!overview) return results;
@@ -308,11 +385,24 @@ const SnagDownloadHistory = (() => {
             run(() => ingest(msg)).then(() => reply(true),() => reply(false));
             return true;
         }
-        if (url !== panel || !['list','clear','associate','record'].includes(msg.downloadHistory)) return;
+        if (url !== panel || !['list','clear','associate','record','fileMissing','checkFile'].includes(msg.downloadHistory)) return;
         const isPrivate = !!(privateContext || sender.tab?.incognito);
         run(async () => {
-            if (msg.downloadHistory === 'list') return list(isPrivate,msg.overview === true);
+            if (msg.downloadHistory === 'list') return list(isPrivate,msg.overview === true,msg.refreshFiles === true);
             if (msg.downloadHistory === 'clear') return clear(msg.id,isPrivate);
+            if (msg.downloadHistory === 'fileMissing' || msg.downloadHistory === 'checkFile') {
+                const fileId = msg.fileId;
+                if (!Number.isInteger(fileId)) return false;
+                const files = [...entries.values()].filter(row => !row.cleared && row.private === isPrivate);
+                const file = files.flatMap(row => row.rows || [row]).find(f => f.fileId === fileId && f.state === 'done');
+                if (!file || file.exists === false) return false;
+                if (msg.downloadHistory === 'fileMissing') {
+                    markFileAvailability(fileId,false,isPrivate);
+                    return false;
+                }
+                checkAfterBrowserScan([fileId]);
+                return (await refreshFiles([fileId])).get(fileId)?.exists ?? null;
+            }
             if (msg.downloadHistory === 'associate') {
                 const [item] = await chrome.downloads.search({id:msg.fileId});
                 if (item) nativeRow(item,true,{...msg,sourceIncognito:isPrivate || msg.sourceIncognito});
@@ -323,7 +413,7 @@ const SnagDownloadHistory = (() => {
                     size:msg.size,bytes:msg.size,total:msg.size,startedAt:now,endedAt:now,private:!!(isPrivate || msg.sourceIncognito)},true);
             }
             notify(); return true;
-        }).then(reply,() => reply(msg.downloadHistory === 'list' ? [] : false));
+        }).then(reply,() => reply(msg.downloadHistory === 'checkFile' ? null : msg.downloadHistory === 'list' ? [] : false));
         return true;
     });
     return {saveManaged};

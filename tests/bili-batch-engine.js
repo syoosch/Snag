@@ -5,7 +5,7 @@ const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 const {launch,serve,send,fixture,intercept,test,until,sleep} = require('./lib/harness');
-const {call,click,check,checkContrast,json,host,panel} = require('./lib/bili-batch');
+const {call,click,check,checkAllHistory,checkContrast,json,host,panel} = require('./lib/bili-batch');
 const {pictureInfo,videoCodec,boxes} = require('./lib/mp4');
 const policy = {mode:'full',quality:'120',codec:'auto',audio:'aac',prefix:true,subfolder:true};
 const item = (cid,title=String(cid)) => ({cid:String(cid),aid:cid,key:'av'+cid+'/p1',title});
@@ -143,7 +143,7 @@ test('离屏 B 站批量队列、WBI、真实合并与熔断恢复',async t => {
     p = await panel(b,otherId);
     await click(p,'downloads-toggle');
     const savedBatch = 'document.querySelector("#downloads-history .download-entry[data-id=' + finished.id + ']")';
-    await check(p,'!!'+savedBatch);
+    await checkAllHistory(p,'!!'+savedBatch);
     await p.eval(savedBatch+'.querySelector("summary").click()');
     await check(p,savedBatch+'.querySelectorAll(".download-child").length===6');
     const losslessRow = savedBatch+'.querySelectorAll(".download-child")[1]';
@@ -151,6 +151,10 @@ test('离屏 B 站批量队列、WBI、真实合并与熔断恢复',async t => {
     await check(p,savedBatch+'.querySelector("[data-state=skipped]").innerText.includes(i18n.batchPreview)');
     assert.ok(await p.eval(savedBatch+'.querySelector(".download-child[data-state=done] [data-action=show-file]")!==null'));
     assert.equal(await p.eval("document.querySelectorAll('#downloads-history [data-kind=browser]').length"),0);
+    await b.sw.eval('chrome.downloads.erase({id:'+finished.rows[1].fileId+'})');
+    await check(p,losslessRow+'.dataset.missing==="true" && !'+losslessRow+'.querySelector("[data-action=open-file],[data-action=show-file],[data-action=delete-file]")');
+    assert.deepEqual(fs.readFileSync(losslessPath),losslessVideo,'erasing the native record preserves the episode file');
+    assert.ok(await p.eval(savedBatch+'.querySelector(".download-child [data-action=open-file]")'),'other completed episodes remain available');
     await p.eval('(()=>{const s='+savedBatch+'.querySelector("select");s.value="failed";s.dispatchEvent(new Event("change"))})()');
     await check(p,savedBatch+'.querySelectorAll(".download-child:not([hidden])").length===1 && '+savedBatch+'.querySelector(".download-child:not([hidden])").dataset.state==="failed"');
     firstFailed = false; await p.eval(savedBatch+'.querySelector("[data-action=retry-failed]").click()');

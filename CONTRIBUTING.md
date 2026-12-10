@@ -47,6 +47,8 @@ python tools/package.py
 | 安装、设置、升级 | `node tests/welcome.js`、`node tests/controls-settings.js`、`node tests/upgrade.js` |
 | 资源列表、网页定位、画质和编码选择 | `node tests/sidebar.js`、`node tests/sidebar-quality.js`、`node tests/selection-ui.js` |
 | 图片画廊、网页背景与封面、原图回退和按页保存 | `node tests/images-gallery.js`、`node tests/images-responsive.js`、`node tests/images-originals.js`。本地样本验证响应式像素、视口外筛选、动态背景与批量授权，回环服务器核实来源标头和保存字节。 |
+| 连续看大图、跨筛选勾选和图片编号 | `node tests/image-viewer.js`、`node tests/image-batch-numbering.js`。验证键盘翻页和焦点、筛选后的实际保存内容及失败重试的编号。 |
+| 文件分类与批量保存 | `node tests/page-attachments.js`。核对页面附件和后台文件能在同一分类查看、初次进入时的预选范围，以及单项和批量保存的实际目录、文件内容与错误响应。 |
 | B 站连播、稍后再看、收藏夹、合集和番剧 | `node tests/bili-autoplay.js`、`node tests/bili-lists.js`、`node tests/bili-episodes.js` |
 | 保存位置、B 站选集工作台与离屏批次 | `node tests/save-folders.js`、`node tests/bili-batch-catalog.js`、`node tests/bili-batch-engine.js` |
 | YouTube 分段 | `node tests/youtube-segments.js` |
@@ -54,6 +56,7 @@ python tools/package.py
 | MP4 初始化段与 MPEG-TS 的视频编码识别 | `node tests/leaf-codecs.js` |
 | 多任务排队、分片并发与进度、HLS AES-128 解密、TS 重封装、取消与清理 | `node tests/stream-parts.js` |
 | 下载入口、跨网站进度、图片批次整批取消与历史清理 | `node tests/download-center.js`、`node tests/image-batch-cancel.js`、`node tests/download-history-cleanup.js` |
+| 下载文件可用性、永久删除、最近记录与键盘操作 | `node tests/download-files.js`、`node tests/download-panel.js`。面板测试在独立浏览器配置的下载目录中验证删除和取消，并检查窄宽、浅深色模式下的操作。 |
 | 来源帧的 Referrer 策略、离屏请求规则、音轨提取和本机保存 | `node tests/local-media.js`、`node tests/stream-save.js`、`node tests/media-cleanup.js` |
 
 运行全部浏览器测试可使用以下命令。测试使用本地媒体样本和独立的临时浏览器配置，默认无头运行。可以用 `CHROME` 环境变量指定 Edge 或 Chrome 可执行文件的位置。[测试驱动](tests/lib/harness.js) · [测试样本](tests/fixtures/) · [上游测试框架与部分媒体样本来源](https://github.com/xifangczy/cat-catch/tree/33b21ba98995d01602cd289f082754fa00ccf042/tests)

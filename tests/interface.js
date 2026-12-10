@@ -164,7 +164,7 @@ test('选集交互、主题与独立工具的窄屏布局',async t => {
     async function job(state,extra={}) {
         const data = {state,bytes:950,total:1000,mode:'full',...extra};
         await resources.eval('receiveJobs('+ (state ? '[{...'+JSON.stringify(data)+',id:"ui-task",tabId,key:choice(groups.find(g=>g.kind==="video" && g.tracks.length)).key}]' : '[]') +')');
-        await check(resources,'(document.querySelector("#cards .download-state").dataset.state || "")==='+JSON.stringify(state));
+        await check(resources,'(document.querySelector("#cards .download-state").dataset.state || "")==='+JSON.stringify(state==='done' ? '' : state));
     }
     for (const width of [280,300,320,380,430,460,740]) {
         await viewport(resources,width,740);
@@ -190,7 +190,13 @@ test('选集交互、主题与独立工具的窄屏布局',async t => {
             await job(state,state==='done' ? {fileId:27,result:{size:1000,ext:'mp4'}} : {});
             assert.deepEqual(await resources.eval('('+cardGeometry+')()'),geometry,state+' at '+width);
             assert.equal(await resources.eval('document.querySelector("#cards .download").textContent'),label);
-            assert.ok(await resources.eval(fits+' && !!document.querySelector("#cards .download-state .job-message").offsetWidth'));
+            assert.ok(await resources.eval(fits));
+            if (state==='done') {
+                assert.ok(await resources.eval('!document.querySelector("#cards .download").disabled && document.querySelector("#cards .download-state").matches(":empty")'));
+                assert.ok(await resources.eval('document.activeElement===document.querySelector("#cards .download")'));
+            } else {
+                assert.ok(await resources.eval('document.querySelector("#cards .download").disabled && !!document.querySelector("#cards .download-state .job-message").offsetWidth'));
+            }
             if (state==='downloading') {
                 await resources.eval('window.cancelButton=document.querySelector("#cards .job-shortcut");cancelButton.focus()');
                 await job(state,{bytes:960});
@@ -202,7 +208,6 @@ test('选集交互、主题与独立工具的窄屏布局',async t => {
                 })()`),'percentage is visible at '+width);
                 if (width===380) await screenshot(resources,'downloading');
             }
-            if (state==='done') assert.ok(await resources.eval('document.querySelector("#cards .job-shortcut").title===i18n.sideShowFile'));
         }
         await job('');
     }

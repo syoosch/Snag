@@ -5,7 +5,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const {launch,serve,send,html,fixture,test,until,intercept} = require('./lib/harness');
-const {call,click,input,check,json,panel} = require('./lib/bili-batch');
+const {call,click,input,check,checkAllHistory,json,panel} = require('./lib/bili-batch');
 const png = require('./lib/images').png(480,320), pdf = Buffer.from('%PDF-1.4\n%%EOF');
 const opfsFiles = (session,folder) => call(session,async folder=>{
     let dir = await navigator.storage.getDirectory();
@@ -133,7 +133,6 @@ test('双模式保存位置、授权、临时覆盖与同名写入',async t => {
         if (await other.eval('$id("downloads-panel").hidden')) await gesture(other,'#downloads-toggle');
         const entry = '#downloads-history .download-entry[data-id="'+id+'"]';
         await check(other,'!!document.querySelector('+JSON.stringify(entry)+')');
-        await gesture(other,entry+' > summary');
         const selector = entry+' [data-action="retry"]';
         await check(other,'document.querySelector('+JSON.stringify(selector)+')?.textContent===i18n.retryDownload');
         return {id,selector};
@@ -202,12 +201,19 @@ test('双模式保存位置、授权、临时覆盖与同名写入',async t => {
     await click(p,'bili-start');
     const waitFiles = async folder => assert.ok(await until(async()=>Object.keys(await opfsFiles(p,folder)).length===2),folder);
     await waitFiles('One batch/Batch title');
-    async function showsFolder(folder,completedCount) {
+    async function showsFolder(folder,completedCount,browserDirectory) {
         await gesture(p,'#downloads-toggle');
         const entries = '#downloads-history .download-entry[data-kind=bili]';
-        await check(p,'document.querySelectorAll('+JSON.stringify(entries)+').length==='+completedCount);
+        await checkAllHistory(p,'document.querySelectorAll('+JSON.stringify(entries)+').length==='+completedCount);
         await gesture(p,entries+' > summary');
         await check(p,'document.querySelector('+JSON.stringify(entries+'[open] .download-location')+')?.innerText==='+JSON.stringify(folder));
+        const child = entries+'[open] .download-child[data-state=done]';
+        await check(p,'!!document.querySelector('+JSON.stringify(child)+')');
+        await check(p,'document.querySelector('+JSON.stringify(child)+').querySelectorAll("[data-action=open-file],[data-action=show-file],[data-action=delete-file]").length==='+ (browserDirectory ? 3 : 0));
+        await gesture(p,child+' [data-action=more]');
+        const filename = '001 - Batch title · One.mp4';
+        const fullLocation = browserDirectory ? path.join(browserDirectory,filename) : folder+' / '+filename;
+        await check(p,'document.querySelector('+JSON.stringify(child+' .download-location')+')?.innerText==='+JSON.stringify(fullLocation));
         await gesture(p,'#downloads-close');
     }
     await showsFolder('One batch / Batch title',1);
@@ -228,7 +234,7 @@ test('双模式保存位置、授权、临时覆盖与同名写入',async t => {
     const fallback = path.join(b.downloads,'Batch title');
     assert.ok(await until(()=>fs.readdirSync(fallback).filter(n=>n.endsWith('.mp4')).length===2));
     assert.deepEqual(fs.readFileSync(path.join(fallback,'002 - Batch title · Two.mp4')),fixture('video.mp4'));
-    await showsFolder(await p.eval('i18n.folderBrowser')+' / Batch title',3);
+    await showsFolder(await p.eval('i18n.folderBrowser')+' / Batch title',3,fallback);
     assert.equal(await p.eval('SnagFolders.settings().then(c=>c.handle.name)'),'Local target');
     await click(settings,'folder-reset'); await check(settings,'SnagFolders.settings().then(c=>c.mode==="browser" && !c.relative && !c.handle)');
     assert.deepEqual(p.errors,[]); assert.deepEqual(h.errors,[]);

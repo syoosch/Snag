@@ -5,7 +5,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const {launch, serve, send, html, test, until, sha256} = require('./lib/harness');
-const {check, click, panel} = require('./lib/bili-batch');
+const {check, checkAllHistory, click, panel} = require('./lib/bili-batch');
 const {png} = require('./lib/images');
 
 test('跨网站下载列表、后台图片批次与重启后的历史', async t => {
@@ -79,21 +79,43 @@ test('跨网站下载列表、后台图片批次与重启后的历史', async t 
     await check(p,'!!document.querySelector('+JSON.stringify(batch)+')');
     await p.eval('document.querySelector('+JSON.stringify(batch+' summary')+').click()');
     await check(p,'document.querySelectorAll(".download-child[data-state=failed]").length===1');
-    assert.equal(await p.eval('document.querySelectorAll("#downloads-history .download-entry").length'),2);
+    await click(p,'downloads-close');
+    await click(p,'downloads-toggle');
+    await check(p,'!$id("downloads-scroll").hidden && document.querySelector('+JSON.stringify(batch+' details')+')?.open===false && !document.querySelector(".download-child")');
+    await p.eval('document.querySelector('+JSON.stringify(batch+' summary')+').click()');
+    await check(p,'document.querySelectorAll(".download-child").length===60 && document.querySelectorAll(".download-child[data-state=failed]").length===1');
+    await checkAllHistory(p,'document.querySelectorAll("#downloads-history .download-entry").length===2');
     assert.ok(!await p.eval('$id("downloads-history").textContent.includes("ordinary.txt")'));
     assert.deepEqual(fs.readFileSync(path.join(b.downloads,'guide.pdf')),pdf);
     const childIds = () => p.eval('chrome.runtime.sendMessage({downloadHistory:"list"}).then(rows=>rows.find(r=>r.kind==="images").rows.map(r=>r.id))');
     const orderedIds = await childIds();
     t.check('图片失败明确列出，已保存的图按批次显示，普通浏览器下载不进入 Snag 历史',true);
 
+    const renamed = await p.eval('chrome.runtime.sendMessage({downloadHistory:"list"}).then(rows=>rows.find(r=>r.kind==="images").rows.find(r=>r.state==="done"))');
+    const oldPath = await b.sw.eval('chrome.downloads.search({id:'+renamed.fileId+'}).then(([item])=>item.filename)');
+    assert.equal(path.dirname(oldPath),b.downloads);
+    const portFile = path.join(profile,'DevToolsActivePort');
+    const oldEndpoint = fs.existsSync(portFile) && fs.readFileSync(portFile,'utf8');
     await b.close();
+    if (oldEndpoint) {
+        assert.equal(b.cdp.disconnected,true,'close waits for the browser WebSocket to disconnect');
+        assert.equal(fs.existsSync(portFile),false,'close retires its own discovery file');
+        // A previous test run that crashed can leave this behind.
+        fs.writeFileSync(portFile,oldEndpoint);
+    }
+    fs.renameSync(oldPath,path.join(profile,'downloads','renamed-image.png'));
     b = await launch({offline:true,profile});
+    if (oldEndpoint) assert.notEqual(fs.readFileSync(portFile,'utf8'),oldEndpoint,'relaunch uses a fresh browser endpoint');
     reader = await b.open(otherSite+'/reader?reopened');
     p = await panel(b,await b.tabId('reader?reopened'));
     await click(p,'downloads-toggle');
-    await check(p,'document.querySelectorAll("#downloads-history .download-entry").length===2');
+    await checkAllHistory(p,'document.querySelectorAll("#downloads-history .download-entry").length===2');
     assert.deepEqual(await childIds(),orderedIds);
     await p.eval('document.querySelector('+JSON.stringify(batch+' summary')+').click()');
+    const missingChild = batch+' .download-child[data-id="'+renamed.id+'"]';
+    await check(p,'document.querySelector('+JSON.stringify(missingChild)+')?.dataset.missing==="true"',
+        'a completed image renamed while the browser was closed remains in its batch as unavailable');
+    assert.ok(!await p.eval('document.querySelector('+JSON.stringify(missingChild)+').querySelector("[data-action=open-file],[data-action=show-file],[data-action=delete-file]")'));
     failLast = false;
     const requestsBefore = site.log.length;
     pending = new Promise(resolve => { release=resolve; });
@@ -112,7 +134,9 @@ test('跨网站下载列表、后台图片批次与重启后的历史', async t 
     await click(p,'downloads-toggle');
     assert.deepEqual(new Set(imageFiles().map(file=>sha256(fs.readFileSync(path.join(b.downloads,file))))),new Set(photos.map(sha256)));
     assert.ok(!site.log.slice(requestsBefore).some(entry=>/^\/photo-\d+\.png$/.test(entry.path) && entry.path!=='/photo-59.png'));
-    await check(p,'document.querySelectorAll("#downloads-history .download-entry").length===2 && !document.querySelector(".download-child[data-state=failed]")');
+    await checkAllHistory(p,'document.querySelectorAll("#downloads-history .download-entry").length===2');
+    await p.eval('document.querySelector('+JSON.stringify(batch+' summary')+').click()');
+    await check(p,'document.querySelectorAll(".download-child[data-state=done]").length===60');
     await p.send('Emulation.setDeviceMetricsOverride',{width:300,height:720,deviceScaleFactor:1,mobile:false});
     assert.ok(await p.eval('document.documentElement.scrollWidth<=innerWidth'));
     assert.deepEqual(p.errors,[]);
@@ -124,10 +148,13 @@ test('跨网站下载列表、后台图片批次与重启后的历史', async t 
     assert.ok(await until(async () => (await history()).find(entry => entry.id === native.id)?.exists === false));
     assert.ok(fs.existsSync(path.join(b.downloads,'guide.pdf')));
     const browserRow = '#downloads-history [data-kind=browser]';
-    await p.eval('document.querySelector('+JSON.stringify(browserRow+' summary')+').click()');
-    await check(p,'!document.querySelector('+JSON.stringify(browserRow+' [data-action=show-file]')+')');
+    await check(p,'document.querySelector('+JSON.stringify(browserRow)+')?.dataset.missing==="true"');
+    for (const action of ['open-file','show-file','delete-file'])
+        assert.equal(await p.eval('!!document.querySelector('+JSON.stringify(browserRow+' [data-action='+action+']')+')'),false);
     t.check('清除浏览器原生下载记录后，Snag 仍保留历史，并更新文件定位按钮',true);
 
+    await p.eval('(() => {const group=document.querySelector('+JSON.stringify(batch+' details')+'); if (!group.open) group.querySelector("summary").click()})()');
+    await check(p,'!!document.querySelector('+JSON.stringify(batch+' [data-action=clear]')+')');
     await p.eval('document.querySelector('+JSON.stringify(batch+' [data-action=clear]')+').click()');
     assert.ok(await until(async () => (await history()).every(entry => entry.kind !== 'images')));
     // A subsequent host snapshot must not bring back the cleared history.
@@ -166,7 +193,7 @@ test('跨网站下载列表、后台图片批次与重启后的历史', async t 
     await check(p,badge+'==="done"','another newly saved PDF triggers a fresh check');
     await click(p,'downloads-toggle');
     assert.equal(await p.eval(badge),'idle','opening history acknowledges the reminder immediately');
-    await check(p,'document.querySelectorAll("#downloads-history .download-entry").length===2');
+    await checkAllHistory(p,'document.querySelectorAll("#downloads-history .download-entry").length===2');
     await click(p,'downloads-close');
     assert.equal(await p.eval(badge),'idle');
     t.check('快速保存也会提示，重开侧栏或查看下载列表后绿勾消失，历史仍在',true);

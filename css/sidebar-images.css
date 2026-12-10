@@ -20,8 +20,8 @@
 @supports (grid-template-rows:subgrid) {
     .image-grid .resource {grid-row:span 2;grid-template-rows:subgrid}
 }
-.resource[data-kind=image] .thumb,.resource[data-kind=image] .thumb img,.image-preview {background-color:#e3e5e9;background-image:repeating-conic-gradient(#d2d5dc 0 25%,transparent 0 50%);background-size:12px 12px}
-@media(prefers-color-scheme:dark) {.resource[data-kind=image] .thumb,.resource[data-kind=image] .thumb img,.image-preview {background-color:#494b52;background-image:repeating-conic-gradient(#5c5e66 0 25%,transparent 0 50%)}}
+.resource[data-kind=image] .thumb,.resource[data-kind=image] .thumb img,.image-preview,#viewer-image {background-color:#e3e5e9;background-image:repeating-conic-gradient(#d2d5dc 0 25%,transparent 0 50%);background-size:12px 12px}
+@media(prefers-color-scheme:dark) {.resource[data-kind=image] .thumb,.resource[data-kind=image] .thumb img,.image-preview,#viewer-image {background-color:#494b52;background-image:repeating-conic-gradient(#5c5e66 0 25%,transparent 0 50%)}}
 .resource[data-kind=image] .thumb {cursor:pointer}
 .image-view .thumb {aspect-ratio:3/2;max-height:155px}
 .image-view .action-row {gap:3px;align-items:center}
@@ -35,4 +35,24 @@
 .image-view .resource:has(.check:checked) {outline:2px solid var(--accent);outline-offset:-2px}
 .image-grid .resource:has(.details:not([hidden])) {grid-column:1/-1}
 .image-preview {width:100%;object-fit:contain;border-radius:7px}
-#image-folder-option {margin-right:0}
+#image-folder-option,#image-number-option {margin-right:0}
+.image-open-viewer {position:absolute;inset:3px 3px auto auto;min-width:26px;min-height:26px;border:1px solid var(--control-line);background:var(--card);color:var(--text)}
+#image-viewer {width:min(760px,calc(100% - 16px));height:min(900px,calc(100% - 20px));max-width:none;max-height:none;padding:12px;border:1px solid var(--line);border-radius:var(--radius-panel);background:var(--card);color:var(--text);box-shadow:var(--shadow)}
+#image-viewer[open] {display:grid;grid-template-rows:auto minmax(0,1fr) auto auto;gap:8px}
+html:has(#image-viewer[open]) {overflow:hidden}
+.viewer-heading,.viewer-details,.viewer-controls,.viewer-pager,.viewer-controls label {display:flex;align-items:center;gap:8px;min-width:0}
+.viewer-heading,.viewer-controls,.viewer-details {justify-content:space-between}
+#viewer-title {margin:0;font-size:var(--type-body);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#viewer-stage {min-width:0;min-height:0;display:grid;grid-template:minmax(0,1fr) / minmax(0,1fr);place-items:center;overflow:hidden;border-radius:var(--radius-control);background:var(--page);color:var(--muted)}
+#viewer-image {max-width:100%;max-height:100%;object-fit:contain}
+#viewer-status:empty {display:none}
+.viewer-details {flex-wrap:wrap;font-size:var(--type-caption);color:var(--muted)}
+.viewer-details:has(#viewer-meta:empty):has(#viewer-original[hidden]) {display:none}
+.viewer-controls {flex-wrap:wrap;border-top:1px solid var(--line);padding-top:8px}
+.viewer-controls label {cursor:pointer;min-height:32px}
+.viewer-controls input {margin:0}
+.viewer-pager {margin-inline-start:auto}
+.viewer-pager button {display:grid;place-items:center;padding:4px;min-width:32px}
+#viewer-prev svg {transform:rotate(180deg)}
+#viewer-position {font-variant-numeric:tabular-nums;white-space:nowrap;color:var(--muted)}
+.resource[data-kind=image] .thumb {scroll-margin-block:8px}

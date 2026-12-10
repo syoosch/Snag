@@ -5,7 +5,7 @@ const jobs = new Map(), garbage = new Map(), saves = new Map();
 const MAX_ACTIVE_JOBS = 2;
 const waitingJobs = new Set();
 const acceptedImageBatches = new Set();
-const retryable = new Set(['mediaSourceFailed','mediaSaveFailed','mediaFolderAccess','mediaBadFile','mediaSegmentIncomplete','mediaSegmentUnavailable','mediaSegmentQuality']);
+const retryable = new Set(['mediaSourceFailed','mediaSaveFailed','mediaFolderAccess','mediaBadFile','mediaSegmentIncomplete','mediaSegmentUnavailable','mediaSegmentQuality','mediaAttachmentUnexpected']);
 const jobName = /^job-[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/;
 let root, recentTimer;
 const hostInstance = crypto.randomUUID();
@@ -82,7 +82,7 @@ function view(job) {
     return {id,key,tabId,windowId,title,mode,state,error,sourceFailure,expires,fileId,total,result:job.result,segmentProgress:job.segmentProgress,
         sourceUrl:job.sourceUrl,sourceIncognito:job.sourceIncognito,replacesFileId:job.replacesFileId,filename:job.filename,destination:job.savedDestination,
         totalParts:job.totalParts,completedParts:job.partCounts?.reduce((sum,n) => sum+n,0),canRetry:state === 'failed' && !!job.request,
-        imageBatch:job.imageBatch,batchTitle:job.batchTitle,retryStored:job.retryStored,
+        imageBatch:job.imageBatch,batchTitle:job.batchTitle,retryStored:job.retryStored,attachment:job.attachment,
         bytes:job.counts.reduce((a,b) => a+b,0)};
 }
 function jobViews() {
@@ -220,6 +220,7 @@ async function appendPart(job,index,track,part,out,signal,activity) {
         const response = await fetchPart(track,{...part,range},signal);
         const reader = response.body.getReader();
         try {
+            if (track.attachment) attachmentResponse(track,response,remainder);
             if (track.imageVersion) {
                 const mime=(response.headers.get('content-type') || '').split(';')[0].toLowerCase();
                 if (mime && !mime.startsWith('image/') && mime!=='application/octet-stream') throw sourceError('mediaUnexpectedResponse');
@@ -252,7 +253,9 @@ async function appendPart(job,index,track,part,out,signal,activity) {
                 if (left === 0) break;
             }
             if (!written && part.key && !range && response.status === 200) throw new Error('mediaBadFile');
-            if (!written || (cr && written !== Math.min(range?.length ?? Infinity,Number(cr[2])-Number(cr[1])+1))) throw sourceError('mediaResponseIncomplete');
+            const emptyFile = !range && response.status === 200 &&
+                (track.attachment === false || track.attachment && ['txt','csv','tsv'].includes(track.responseExt));
+            if ((!written && !emptyFile) || (cr && written !== Math.min(range?.length ?? Infinity,Number(cr[2])-Number(cr[1])+1))) throw sourceError('mediaResponseIncomplete');
             const next = (range?.offset || 0) + written;
             const end = part.range ? part.range.offset + part.range.length : cr && cr[3] !== '*' ? +cr[3] : next;
             remainder = next < end;
@@ -468,6 +471,7 @@ async function receive(job,index,track,signal,abortParts,keys = new Map()) {
         else for (const part of track.parts) await write(part,out,signal);
         signal.throwIfAborted();
         await out.close();
+        if (track.attachment) await checkAttachment(await file.getFile(),track);
         job.ready[index] = file;
         if (track.recording) bridge('recordingRelease',{source:track.recording}).catch(() => {});
     } catch (error) {
@@ -477,6 +481,39 @@ async function receive(job,index,track,signal,abortParts,keys = new Map()) {
         if (job.partCounts) job.partCounts[index] = 0;
         throw error;
     }
+}
+function attachmentResponse(track,response,remainder) {
+    const mime = (response.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
+    if (mime === 'text/html' || mime === 'application/xhtml+xml' ||
+        SnagFormat.attachmentMime(track.ext) && /^application\/(?:[^;]+\+)?json$/.test(mime)) throw new Error('mediaAttachmentUnexpected');
+    if (remainder) return;
+    const disposition = response.headers.get('content-disposition') || '';
+    const encoded = /(?:^|;)\s*filename\*\s*=\s*UTF-8'[^']*'([^;]+)/i.exec(disposition);
+    const plain = /(?:^|;)\s*filename\s*=\s*(?:"([^"]+)"|([^;]+))/i.exec(disposition);
+    let name = plain?.[1] || plain?.[2];
+    if (encoded) {
+        try { name = decodeURIComponent(encoded[1].trim()); } catch { /* Keep the ordinary filename when available. */ }
+    }
+    track.responseName = name?.trim().split(/[\\/]/).pop();
+    const expected = SnagFormat.attachmentExtension({name:track.responseName}) || track.ext;
+    const served = SnagFormat.attachmentExtension({type:mime});
+    const genericZip = served === 'zip' && /^(docx|xlsx|pptx|docm|xlsm|pptm|xlsb|od[tsgp]|epub)$/.test(expected);
+    track.responseExt = !served || genericZip || served === 'txt' && expected !== 'bin' ? expected : served;
+}
+async function checkAttachment(file,track) {
+    const prefix = new Uint8Array(await file.slice(0,2048).arrayBuffer());
+    const encoding = prefix[0]===0xff && prefix[1]===0xfe ? 'utf-16le' : prefix[0]===0xfe && prefix[1]===0xff ? 'utf-16be' : 'utf-8';
+    const text = new TextDecoder(encoding).decode(prefix).trimStart().replace(/^(?:(?:<!--[\s\S]*?-->|<\?xml[^>]*\?>)\s*)+/i,'');
+    if (/^<(?:!doctype\s+html\b|(?:html|head|body|form|script|meta|title|iframe|div)(?:\s|>))/i.test(text)) throw new Error('mediaAttachmentUnexpected');
+    // Office Open XML may also use an OLE container when password protected.
+    const pdf = /^%PDF-\d\.\d/.test(text) || track.responseExt==='pdf' && /%PDF-\d\.\d/.test(text.slice(0,1024));
+    if (track.responseExt === 'pdf' && !pdf) throw new Error('mediaAttachmentUnexpected');
+    if (/^(docx|xlsx|pptx|docm|xlsm|pptm|xlsb|od[tsgp]|epub)$/.test(track.responseExt)) {
+        const zip = prefix[0]===0x50 && prefix[1]===0x4b && [3,5,7].includes(prefix[2]) && prefix[3]===prefix[2]+1;
+        const ole = [0xd0,0xcf,0x11,0xe0,0xa1,0xb1,0x1a,0xe1].every((value,i)=>prefix[i]===value);
+        if (!zip && !ole) throw new Error('mediaAttachmentUnexpected');
+    }
+    track.ext = pdf ? 'pdf' : track.responseExt;
 }
 async function receivedImage(file,attempt,signal) {
     const prefix=new Uint8Array(await file.slice(0,512).arrayBuffer());
@@ -636,6 +673,19 @@ function outputName(name,ext) {
     if (/^(?:con|prn|aux|nul|com\d|lpt\d)(?:\.|$)/i.test(stem)) stem = '_' + stem;
     return stem + '.' + suffix;
 }
+function attachmentName(title,track) {
+    if (!track.attachment) {
+        // Captured files keep the name (including an absent extension) that the normal download would use.
+        const suffix = /\.[a-z\d_-]{1,32}$/i.exec(title)?.[0] || '';
+        const stem = SnagFolders.component(suffix ? title.slice(0,-suffix.length) : title) || 'file';
+        return stem.slice(0,150-suffix.length).trimEnd() + suffix;
+    }
+    const name = track.useResponseName && track.responseName || title;
+    const suffix = /\.([a-z\d]{1,8})$/i.exec(name)?.[1];
+    const replace = suffix && (suffix.toLowerCase()===track.ext || SnagFormat.attachmentMime(suffix.toLowerCase()));
+    const clean = SnagFolders.component(replace ? name.slice(0,-suffix.length-1) : name) || 'file';
+    return clean.slice(0,149-track.ext.length).trimEnd() + '.' + track.ext;
+}
 async function save(job,file,name,signal) {
     const bytes = file instanceof Blob ? file : await file.getFile();
     const target = job.request.destination;
@@ -654,7 +704,8 @@ async function save(job,file,name,signal) {
         mkv:'video/x-matroska',mka:'audio/x-matroska',mp3:'audio/mpeg',aac:'audio/aac',flac:'audio/flac',wav:'audio/wav',
         opus:'audio/ogg',ogg:'audio/ogg',ts:'video/mp2t',jpg:'image/jpeg',jpeg:'image/jpeg',png:'image/png',
         webp:'image/webp',avif:'image/avif',gif:'image/gif',svg:'image/svg+xml',pdf:'application/pdf'};
-    const type = types[name.split('.').at(-1).toLowerCase()] || bytes.type || 'application/octet-stream';
+    const suffix = name.split('.').at(-1).toLowerCase();
+    const type = types[suffix] || (job.attachment && SnagFormat.attachmentMime(suffix)) || bytes.type || 'application/octet-stream';
     const url = URL.createObjectURL(bytes.slice(0,bytes.size,type));
     let id;
     try {
@@ -735,7 +786,8 @@ async function processJob(job) {
             result = await prepareOutput(job,signal,false);
         }
         const outputFile = result.output instanceof Blob ? result.output : await result.output.getFile();
-        await save(job,outputFile,outputName(req.title,result.ext),signal);
+        const track = job.plan?.tracks[0];
+        await save(job,outputFile,job.attachment ? attachmentName(req.title,track) : outputName(req.title,result.ext),signal);
         job.result = {size:outputFile.size,ext:result.ext,codec:result.codec};
         if (job.plan?.tracks?.[0]?.imageResult) job.result.image=job.plan.tracks[0].imageResult;
         await forgetImageRetry(job);
@@ -850,6 +902,28 @@ async function startImageBatch(req) {
     notify(true);
     return imageBatch;
 }
+async function startAttachmentBatch(req) {
+    if (!Array.isArray(req?.items) || !req.items.length) throw new Error('mediaBadFile');
+    const destination = await SnagFolders.resolve(req.destination);
+    const permitted = !destination?.handle || await SnagFolders.permission(destination.handle);
+    const {tabId,windowId,sourceUrl,sourceIncognito,saveAs} = req;
+    const requests = req.items.map(({id,key,title,file}) => {
+        if (!jobName.test(id) || typeof file?.attachment!=='boolean' || file.kind!=='other' || !/^https?:\/\//i.test(file.url) ||
+            !/^[a-z\d]{1,8}$/i.test(file.ext)) throw new Error('mediaBadFile');
+        const request = {key,title,files:[file],mode:'full',saveAs,destination,tabId,windowId,sourceUrl,sourceIncognito};
+        validateRequest(request);
+        return {id,request};
+    });
+    for (const {id,request} of requests) {
+        if (jobs.has(id)) continue;
+        const job = newJob(request,id);
+        job.attachment = true;
+        if (permitted) queue(job);
+        else Object.assign(job,{state:'failed',error:'mediaFolderAccess',expires:Date.now()+retention});
+    }
+    drainQueue();
+    notify(true);
+}
 async function failedImages(batch,ids) {
     if (!Array.isArray(ids) || !ids.length) return [];
     const stored = new Map((await ImageBatchRetries.rows(batch)).map(row=>[row.id,row]));
@@ -963,6 +1037,7 @@ async function command(m) {
     if (m.op === 'releaseHistory') return releaseHistory(m.records);
     if (m.op === 'catalog') return BiliAPI.catalog(m.request);
     if (m.op === 'imagePreview') return sendImagePreview(m.request);
+    if (m.op === 'attachmentBatchStart') return startAttachmentBatch(m.request);
     if (m.op === 'imageBatchStart') return withImageBatch(m.request.imageBatch,() => startImageBatch(m.request));
     if (m.op === 'imageBatchCancel') return withImageBatch(m.id,() => cancelImageBatch(m.id));
     if (m.op === 'imageBatchRetry' || m.op === 'imageBatchFolder') return withImageBatch(m.id,() => imageBatchControl(m));

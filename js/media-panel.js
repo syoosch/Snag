@@ -71,11 +71,42 @@ async function withDestination(batch,override,run,config) {
     if (choice === 'local') return SnagFolders.share(handle,ticket => run({ticket,saveAs:false}));
     if (choice === 'browser') return run(browser);
 }
+function attachmentItem(group) {
+    const track = choice(group), record = track.record;
+    const data = downloadData(track), file = mediaFile(track,group);
+    const item = {id:'job-'+crypto.randomUUID(),key:track.key,title:data.downFileName || record.name || i18n.sideGenericFile,
+        file:{...file,kind:'other',playlist:null,ext:file.ext || 'bin',attachment:isPageAttachment(group)}};
+    if (!item.file.attachment) return item;
+    const link = group.point?.linkFile;
+    const declaredName = link?.downloadName || record.downloadName;
+    const label = group.point?.title;
+    const preferred = G.TitleName && data.downFileName || declaredName || (label !== link?.name && label);
+    item.title = preferred || link?.name || record.name || i18n.sideGenericFile;
+    item.file.ext = SnagFormat.attachmentExtension(link || {}) || SnagFormat.attachmentExtension(record) || SnagFormat.extension(link || record) || 'bin';
+    item.file.useResponseName = !preferred;
+    return item;
+}
+function startAttachmentBatch(groups,destination) {
+    return mediaCommand('attachmentBatchStart',{request:{tabId,windowId,sourceUrl:sourcePageUrl,sourceIncognito:sourcePagePrivate,
+        destination,saveAs:!!destination.saveAs,items:groups.map(attachmentItem)}});
+}
+function startAttachment(group,destination) {
+    return destination ? startAttachmentBatch([group],destination) : withDestination(false,null,target=>startAttachmentBatch([group],target));
+}
 function imageRequest(group) {
     const track = choice(group), data = downloadData(track);
     const file = track.record.inline ? {url:track.record.url,inline:true,ext:SnagFormat.extension(track.record),kind:'image'} :
         {...mediaFile(track,group),imageVersions:imageFiles(group)};
     return {key:track.key,title:G.TitleName && data.downFileName || title(group,track.record,data.downFileName),file};
+}
+function imageBatchItems(images,numbered) {
+    if (!numbered) return images.map(imageRequest);
+    const width = Math.max(3,String(images.length).length);
+    return images.slice().sort((a,b) => SidebarImages.compare(a,b,'page')).map((group,index) => {
+        const item = imageRequest(group);
+        item.title = String(index+1).padStart(width,'0') + ' - ' + item.title;
+        return item;
+    });
 }
 async function retryImageBatch(id,keys) {
     const ticket = await mediaCommand('imageBatchFolder',{id,keys});
@@ -168,10 +199,9 @@ function jobButton(box,label,icon) {
     box.append(button);
     return button;
 }
-function jobActions(box,job,showFile = false,retry) {
+function jobActions(box,job,retry) {
     const parts = [progressLabel(job)];
     if (job.state === 'downloading' && job.totalParts) parts.push(bytes(job.bytes));
-    if (showFile && job.state === 'done' && job.result) parts.push(job.result.ext?.toUpperCase(),bytes(job.result.size));
     const text = parts.filter(Boolean).join(' · '), active = activeJob(job);
     const continuing = active && box.firstElementChild && box.dataset.activeJob === job.id;
     const message = continuing ? box.firstElementChild : el('span',null,'job-message');
@@ -191,10 +221,7 @@ function jobActions(box,job,showFile = false,retry) {
         const button = jobButton(box,label,icon);
         button.onclick = () => Promise.resolve(run()).catch(error => say(error.message));
     }
-    if (job.state === 'done') {
-        if (job.fileId != null) action(i18n.sideShowFile,() => chrome.downloads.show(job.fileId),'folder');
-    }
-    else if (job.state === 'failed') {
+    if (job.state === 'failed') {
         if (job.bytes) {
             const until = new Date(job.expires).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'});
             box.append(document.createTextNode(i18n('mediaRetention',[bytes(job.bytes),until]) + ' '));
@@ -207,7 +234,8 @@ function jobActions(box,job,showFile = false,retry) {
 }
 function cardJob(track) {
     const matching = mediaJobs.filter(j => j.tabId === tabId && j.key === track.key);
-    return matching.findLast(activeJob) || matching.at(-1);
+    const job = matching.findLast(activeJob) || matching.at(-1);
+    return job?.state === 'done' ? undefined : job;
 }
 function attachDownloadModes(row) {
     const menu = row.node.querySelector('.download-modes');

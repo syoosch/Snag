@@ -182,21 +182,40 @@ async function launch(options = {}) {
     if (process.env.CI || (process.getuid && process.getuid() === 0)) { args.push('--no-sandbox', '--disable-dev-shm-usage'); }
     args.push('about:blank');
     // Linux 上界面语言由环境变量决定
+    const portFile = path.join(profile,'DevToolsActivePort');
+    const readEndpoint = () => {
+        try { return fs.readFileSync(portFile,'utf8').trim(); }
+        catch (error) { if (error.code === 'ENOENT') return ''; throw error; }
+    };
+    const previousEndpoint = edgeSocket && readEndpoint();
     const proc = spawn(exe, args, { windowsHide:true,stdio:edgeSocket ? ['ignore','ignore','pipe'] : ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'], env: { ...process.env, LANGUAGE: LANG.replace('-', '_') } });
     const exited = new Promise((resolve) => proc.on('exit', resolve));
     let startupLog = '';
     if (edgeSocket) proc.stderr.on('data',chunk => { startupLog = (startupLog + chunk).slice(-1600); });
-    let socket;
+    let socket, endpoint;
     if (edgeSocket) {
         socket = await until(async () => {
-            const [port,route] = fs.readFileSync(path.join(profile,'DevToolsActivePort'),'utf8').trim().split(/\r?\n/);
+            // A reused profile can still advertise the previous browser. The
+            // new browser writes its own UUID even when Windows reuses a port.
+            const current = readEndpoint();
+            if (!current || current === previousEndpoint) return;
+            const [port,route] = current.split(/\r?\n/);
             if (!/^\d+$/.test(port) || !route.startsWith('/devtools/browser/')) return;
             const ws = new WebSocket('ws://127.0.0.1:' + port + route);
-            return new Promise(resolve => { ws.onopen = () => resolve(ws); ws.onerror = () => resolve(null); });
+            return new Promise(resolve => {
+                ws.onopen = () => { endpoint = current; resolve(ws); };
+                ws.onerror = () => resolve(null);
+            });
         },10000);
         if (!socket) { proc.kill(); throw new Error('Edge test connection failed: ' + startupLog); }
     }
     const cdp = new CDP(proc,socket);
+    let browserPid;
+    if (socket) {
+        const {processInfo} = await cdp.send('SystemInfo.getProcessInfo');
+        browserPid = processInfo.find(item => item.type === 'browser')?.id;
+        if (!Number.isInteger(browserPid) || browserPid <= 0) throw new Error('Missing isolated test browser PID');
+    }
     const attach = async (targetId, page = true, width, height) => {
         const { sessionId } = await cdp.send('Target.attachToTarget', { targetId, flatten: true });
         return new Session(cdp, sessionId, targetId).init(page, width, height);
@@ -204,24 +223,36 @@ async function launch(options = {}) {
     const open = async (url, width, height) => attach((await cdp.send('Target.createTarget', { url })).targetId, true, width, height);
     const targets = async () => (await cdp.send('Target.getTargets')).targetInfos;
     const remove = () => { options.profile || fs.rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 }); };
-    // 正常关闭
-    const close = async () => {
-        try { await Promise.race([cdp.send('Browser.close'), sleep(3000)]); } catch (e) { }
-        await Promise.race([exited, sleep(3000)]);
-        try { proc.kill(); } catch (e) { }
-        try { remove(); } catch (e) { }
-    };
-    // 直接结束进程 模拟浏览器崩溃
-    const kill = async () => {
+    async function stop(crash) {
+        if (crash) {
+            if (socket && !cdp.disconnected) process.kill(browserPid,'SIGKILL');
+            else if (!socket) proc.kill('SIGKILL');
+        } else {
+            try { await Promise.race([cdp.send('Browser.close'), sleep(3000)]); } catch (e) { }
+        }
         if (socket) {
-            const {processInfo} = await cdp.send('SystemInfo.getProcessInfo');
-            const main = processInfo.find(item => item.type === 'browser');
-            if (!Number.isInteger(main?.id) || main.id <= 0) throw new Error('Missing isolated test browser PID');
-            process.kill(main.id,'SIGKILL');
-            await until(() => { try { process.kill(main.id,0); return false; } catch { return true; } },5000);
-        } else proc.kill('SIGKILL');
-        await Promise.race([exited, sleep(5000)]);
-        await sleep(500);
+            // The spawned launcher may already have exited. Wait for the
+            // browser owning this connection to finish releasing its profile.
+            const stopped = await until(() => {
+                if (!cdp.disconnected) return false;
+                try { process.kill(browserPid,0); return false; }
+                catch (error) { return error.code === 'ESRCH'; }
+            },15000,50);
+            if (!stopped) throw new Error('Timed out waiting for test Edge to exit (PID '+browserPid+')');
+            if (readEndpoint() === endpoint) fs.rmSync(portFile,{force:true});
+        } else if (crash) {
+            await Promise.race([exited, sleep(5000)]);
+            await sleep(500);
+        } else {
+            await Promise.race([exited, sleep(3000)]);
+            try { proc.kill(); } catch (e) { }
+        }
+    }
+    let stopping;
+    const kill = () => stopping ??= stop(true);
+    const close = async () => {
+        await (stopping ??= stop(false));
+        try { remove(); } catch (e) { }
     };
     // The "allow" DevTools override names Blob downloads after the URL UUID and
     // bypasses the extension's filename. Use the normal profile download path.

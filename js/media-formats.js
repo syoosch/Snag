@@ -18,20 +18,27 @@ globalThis.SnagFormat = (() => {
         }
         return '';
     }
+    const attachmentTypes = new Map(Object.entries({
+        pdf:'application/pdf', doc:'application/msword', xls:'application/vnd.ms-excel', ppt:'application/vnd.ms-powerpoint',
+        docx:'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+        xlsx:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        pptx:'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+        docm:'application/vnd.ms-word.document.macroenabled.12', xlsm:'application/vnd.ms-excel.sheet.macroenabled.12',
+        pptm:'application/vnd.ms-powerpoint.presentation.macroenabled.12', xlsb:'application/vnd.ms-excel.sheet.binary.macroenabled.12',
+        odt:'application/vnd.oasis.opendocument.text', ods:'application/vnd.oasis.opendocument.spreadsheet',
+        odp:'application/vnd.oasis.opendocument.presentation', odg:'application/vnd.oasis.opendocument.graphics',
+        csv:'text/csv', tsv:'text/tab-separated-values', txt:'text/plain', rtf:'application/rtf', epub:'application/epub+zip',
+        zip:'application/zip', '7z':'application/x-7z-compressed', rar:'application/vnd.rar', tar:'application/x-tar',
+        gz:'application/gzip', bz2:'application/x-bzip2', xz:'application/x-xz'
+    }));
     const mimeExtensions = {
         'video/mp4':'mp4','audio/mp4':'m4a','video/webm':'webm','audio/webm':'webm','audio/mpeg':'mp3','video/mpeg':'mpg',
         'video/mp2t':'ts','video/iso.segment':'m4s','audio/iso.segment':'m4s','video/quicktime':'mov','video/x-matroska':'mkv',
         'audio/x-matroska':'mka','video/x-msvideo':'avi','audio/wave':'wav','audio/x-wav':'wav','audio/x-flac':'flac',
         'audio/ogg':'ogg','video/ogg':'ogv','application/ogg':'ogg','image/jpeg':'jpg','image/svg+xml':'svg',
-        'image/x-icon':'ico','image/vnd.microsoft.icon':'ico','image/tiff':'tiff','application/pdf':'pdf',
-        'application/msword':'doc','application/vnd.ms-excel':'xls','application/vnd.ms-powerpoint':'ppt',
-        'application/vnd.openxmlformats-officedocument.wordprocessingml.document':'docx',
-        'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet':'xlsx',
-        'application/vnd.openxmlformats-officedocument.presentationml.presentation':'pptx',
-        'text/plain':'txt','text/html':'html','text/csv':'csv','application/x-7z-compressed':'7z','application/x-rar-compressed':'rar',
-        'application/x-zip-compressed':'zip','application/vnd.rar':'rar','application/epub+zip':'epub',
-        'application/vnd.oasis.opendocument.text':'odt','application/vnd.oasis.opendocument.spreadsheet':'ods',
-        'application/vnd.oasis.opendocument.presentation':'odp'
+        'image/x-icon':'ico','image/vnd.microsoft.icon':'ico','image/tiff':'tiff','text/html':'html',
+        ...Object.fromEntries([...attachmentTypes].map(([ext,mime]) => [mime,ext])),
+        'text/rtf':'rtf','application/x-rar-compressed':'rar','application/x-zip-compressed':'zip','application/x-gzip':'gz'
     };
     function imageMime(prefix) {
         const tag=String.fromCharCode(...prefix.subarray(0,512));
@@ -59,6 +66,10 @@ globalThis.SnagFormat = (() => {
         if (/^(audio|video|image|application)\/[a-z\d]{1,8}$/.test(mime) &&
             !['application/binary','application/download','application/unknown'].includes(mime)) return mime.split('/')[1];
         return /^(php|ashx|aspx|cgi|do|unknown|binary|download)$/.test(suffix) ? '' : suffix;
+    }
+    function attachmentExtension(record) {
+        const ext = extension(record);
+        return attachmentTypes.has(ext) ? ext : '';
     }
     function segmentSample(url,type,fetched) {
         const mime = (type || '').split(';')[0].trim().toLowerCase();
@@ -185,5 +196,5 @@ globalThis.SnagFormat = (() => {
         const bytes = data.subarray(0,probeLimit);
         return mp4Codec(bytes) || tsCodec(bytes);
     }
-    return {codec,extension,imageMime,segmentSample,rememberTransfer,probeLimit,probeCodec};
+    return {codec,extension,attachmentExtension,attachmentMime:ext => attachmentTypes.get(ext),imageMime,segmentSample,rememberTransfer,probeLimit,probeCodec};
 })();

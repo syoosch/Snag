@@ -30,6 +30,7 @@
     "tabs",
     "webRequest",
     "downloads",
+    "downloads.open",
     "storage",
     "webNavigation",
     "alarms",
@@ -106,7 +107,7 @@
     }
   ],
   "default_locale": "en",
-  "version": "1.1.15",
+  "version": "1.1.22",
   "content_security_policy": {
     "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'"
   },

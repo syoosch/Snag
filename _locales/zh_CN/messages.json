@@ -1,5 +1,15 @@
 {
   "downloadPanelTitle": {"message":"下载"},
+  "downloadPanelOpen": {"message":"打开文件"},
+  "downloadPanelDelete": {"message":"删除本地文件"},
+  "downloadPanelDeleteWarning": {"message":"文件将从本机永久删除，不会进入回收站，无法从回收站恢复。"},
+  "downloadPanelConfirmDelete": {"message":"永久删除"},
+  "downloadPanelMissing": {"message":"已移动或已删除"},
+  "downloadPanelFileActionFailed": {"message":"浏览器未能完成此文件操作。"},
+  "downloadPanelOptions": {"message":"更多操作"},
+  "downloadPanelPath": {"message":"保存路径"},
+  "downloadPanelRemoveRecord": {"message":"移出记录"},
+  "downloadPanelMore": {"message":"查看更多"},
   "downloadPanelActive": {"message":"进行中"},
   "downloadPanelHistory": {"message":"历史记录"},
   "downloadPanelEmpty": {"message":"暂无下载记录"},
@@ -20,6 +30,12 @@
   "imageUsedCapture": {
     "message": "已使用抓取版本"
   },
+  "imageBrowse": {"message":"浏览大图"},
+  "viewerSelect": {"message":"勾选此图"},
+  "viewerPrevious": {"message":"上一张"},
+  "viewerNext": {"message":"下一张"},
+  "imageSelectionCount": {"message":"已选 $total$ 张","placeholders":{"total":{"content":"$1"}}},
+  "imageSelectionHidden": {"message":"已选 $total$ 张，其中 $outside$ 张不在当前列表","placeholders":{"total":{"content":"$1"},"outside":{"content":"$2"}}},
   "imageOriginalAvailable": {
     "message": "可尝试原图"
   },
@@ -56,6 +72,7 @@
   "imageViewOriginal": {
     "message": "查看原图"
   },
+  "imagePageNumber": {"message":"按网页顺序编号"},
   "imagePageFolder": {
     "message": "按网页标题建子文件夹"
   },
@@ -220,8 +237,8 @@
   "sideAll": {
     "message": "全部"
   },
-  "sideOther": {
-    "message": "其他"
+  "sideFiles": {
+    "message": "文件"
   },
   "sidePick": {
     "message": "去网页上选"
@@ -504,6 +521,7 @@
   "mediaRequestTimeout": {
     "message": "等待数据超时"
   },
+  "mediaAttachmentUnexpected": {"message":"网站返回了网页或其他格式。请回到来源网页确认能否打开该附件。"},
   "mediaUnexpectedResponse": {
     "message": "服务器返回了网页或其他内容"
   },

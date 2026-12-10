@@ -1,5 +1,15 @@
 {
   "downloadPanelTitle": {"message":"Downloads"},
+  "downloadPanelOpen": {"message":"Open file"},
+  "downloadPanelDelete": {"message":"Delete local file"},
+  "downloadPanelDeleteWarning": {"message":"This permanently deletes the local file. It will skip the Recycle Bin and cannot be restored from it."},
+  "downloadPanelConfirmDelete": {"message":"Permanently delete"},
+  "downloadPanelMissing": {"message":"Moved or deleted"},
+  "downloadPanelFileActionFailed": {"message":"The browser couldn’t complete this file action."},
+  "downloadPanelOptions": {"message":"More actions"},
+  "downloadPanelPath": {"message":"Save path"},
+  "downloadPanelRemoveRecord": {"message":"Remove from history"},
+  "downloadPanelMore": {"message":"See more"},
   "downloadPanelActive": {"message":"In progress"},
   "downloadPanelHistory": {"message":"History"},
   "downloadPanelEmpty": {"message":"No downloads yet"},
@@ -20,6 +30,12 @@
   "imageUsedCapture": {
     "message": "Showing captured version"
   },
+  "imageBrowse": {"message":"View large image"},
+  "viewerSelect": {"message":"Select image"},
+  "viewerPrevious": {"message":"Previous image"},
+  "viewerNext": {"message":"Next image"},
+  "imageSelectionCount": {"message":"$total$ selected","placeholders":{"total":{"content":"$1"}}},
+  "imageSelectionHidden": {"message":"$total$ selected ($outside$ outside the current list)","placeholders":{"total":{"content":"$1"},"outside":{"content":"$2"}}},
   "imageOriginalAvailable": {
     "message": "Try original"
   },
@@ -56,6 +72,7 @@
   "imageViewOriginal": {
     "message": "View original"
   },
+  "imagePageNumber": {"message":"Number in page order"},
   "imagePageFolder": {
     "message": "Use page title as subfolder"
   },
@@ -220,8 +237,8 @@
   "sideAll": {
     "message": "All"
   },
-  "sideOther": {
-    "message": "Other"
+  "sideFiles": {
+    "message": "Files"
   },
   "sidePick": {
     "message": "Pick on page"
@@ -337,6 +354,7 @@
   "mediaSegmentReadFailed": {"message":"Could not read media segment"},
   "mediaFileReadFailed": {"message":"Could not read media file"},
   "mediaRequestTimeout": {"message":"Timed out waiting for data"},
+  "mediaAttachmentUnexpected": {"message":"The site returned a page or a different file format. Check the attachment on the source page."},
   "mediaUnexpectedResponse": {"message":"Server returned a page or other unexpected content"},
   "mediaResponseIncomplete": {"message":"Incomplete response"},
   "mediaSegments": {"message":"Collecting segments"},

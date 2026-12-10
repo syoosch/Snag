@@ -94,8 +94,8 @@ test('图片主列表、折叠区、网页定位与响应式画廊',async t=>{
     assert.equal(await p.eval('selections.size'),1);
     await input(p,'image-format','','change');await input(p,'image-min','640','change');
     assert.deepEqual((await mainNames()).sort(),['Poster','Scene']);
-    await act(byName('Scene')+'.node.querySelector(".caption").click()');assert.equal(await p.eval('selections.size'),1);
-    await click(p,'select-all');assert.equal(await p.eval('selections.size'),2);
+    await act(byName('Scene')+'.node.querySelector(".caption").click()');assert.equal(await p.eval('selections.size'),2);
+    await click(p,'select-all');assert.equal(await p.eval('selections.size'),3);
     await input(p,'image-min','0','change');await click(p,'multi');
     t.check('网络图片解码后补齐分辨率并重新分层，尺寸与体积排序、GIF/长边筛选、整格勾选和全选均有效',true);
     const longTitle='1537436ff4618d35a13b0f6699d54f03-秋日首页横幅';
@@ -110,7 +110,7 @@ test('图片主列表、折叠区、网页定位与响应式画廊',async t=>{
     before=b.files();
     await act(byName('Scene')+'.node.querySelector(".download").click()');
     assert.deepEqual(await b.download(before,8000),files['/scene.png']);
-    await check(p,byName('Scene')+'.node.querySelector(".download-state").textContent.includes(i18n.downloaded)');
+    await check(p,'$id("downloads-toggle").dataset.state==="done" && '+byName('Scene')+'.node.querySelector(".download-state").matches(":empty") && !'+byName('Scene')+'.node.querySelector(".download").disabled');
     for (const width of [300,400,600]) {
         await p.send('Emulation.setDeviceMetricsOverride',{width,height:780,deviceScaleFactor:1,mobile:false});
         for (const theme of ['light','dark']) {

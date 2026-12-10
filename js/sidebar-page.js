@@ -2,7 +2,7 @@
 (() => {
     if (globalThis.__snagSidebarPage === chrome.runtime.onConnect) return;
     globalThis.__snagSidebarPage = chrome.runtime.onConnect;
-    const mediaSelector = 'video,audio,img,a[download],a[href*=".pdf" i]';
+    const mediaSelector = 'video,audio,img,a[href]';
     const nodeIds = new WeakMap();
     function nodeId(node) {
         if (!nodeIds.has(node)) nodeIds.set(node,++nextId);
@@ -148,11 +148,36 @@
             if (container) return container;
         }
     }
-    function describe(node) {
+    function attachmentLink(node) {
+        const href = node.getAttribute('href')?.trim();
+        if (!href || href.startsWith('#')) return;
+        const declared = (node.type || '').split(';')[0].trim().toLowerCase();
+        const download = node.getAttribute('download');
+        // Discard navigation links before resolving URLs and looking up metadata on every page update.
+        if (download === null && !declared) {
+            const path = href.split(/[?#]/,1)[0];
+            const suffix = /\.([a-z\d]+)$/i.exec(path)?.[1].toLowerCase();
+            if (!SnagFormat.attachmentMime(suffix) && !path.includes('%')) return;
+        }
+        const url = webUrl(href,download !== null).split('#')[0];
+        if (!url) return;
+        const downloadName = download?.trim().split(/[/\\]/).pop();
+        let filename = new URL(url).pathname.split('/').pop();
+        try { filename = decodeURIComponent(filename); } catch { /* Keep literal percent signs. */ }
+        const name = downloadName || filename;
+        const ext = SnagFormat.attachmentExtension({name,type:declared});
+        if (!ext && download === null) return;
+        const media = /^(image|audio|video)\//.test(declared) || /(?:mpegurl|dash\+xml)$/.test(declared) ||
+            /\.(?:jpe?g|jfif|png|gif|webp|svgz?|avif|heic|heif|jxl|tiff?|bmp|ico|mp3|mp2|m4a|aac|flac|ogg|oga|opus|wav|wma|weba|mp4|m4v|m4s|mkv|webm|avi|mov|ts|m2ts|mpeg|mpg|flv|wmv|ogv|3gp|m3u8|mpd)$/i.test(name);
+        const type = !declared || declared==='application/octet-stream' ? SnagFormat.attachmentMime(ext) || declared : declared;
+        return {url,kind:'other',type,
+            name,downloadName:downloadName || undefined,attachment:!media};
+    }
+    function describe(node,linkFile = node.localName === 'a' ? attachmentLink(node) : undefined) {
         const tag = node.localName;
-        if (tag === "a" && !node.hasAttribute("download") && !/\.pdf(?:[?#]|$)/i.test(node.href)) return;
+        if (tag === 'a' && !linkFile) return;
         const kind = { img: "image", a: "other" }[tag] || tag;
-        const current = node.srcObject ? "" : webUrl(node.currentSrc || node.getAttribute("src") || node.getAttribute("href"), true);
+        const current = linkFile ? linkFile.url : node.srcObject ? "" : webUrl(node.currentSrc || node.getAttribute("src"), true);
         const sources = current ? [{ url: current, label: "" }] : [];
         if (tag === "video" || tag === "audio") {
             // An assigned src or srcObject takes precedence over <source> children left over from the ad.
@@ -184,14 +209,27 @@
         }
         const caption = captionId && captionId.trim().split(/\s+/).map(id =>
             (node.getRootNode().getElementById?.(id) || document.getElementById(id))?.textContent).filter(Boolean).join(" ");
-        const title = node.getAttribute("aria-label") || caption || node.title || node.alt ||
-            figure?.querySelector("figcaption")?.textContent || (tag === "a" ? node.textContent : "");
+        const ariaLabel = node.getAttribute("aria-label"), figcaption = figure?.querySelector("figcaption")?.textContent;
+        let title = ariaLabel || caption || node.title || node.alt || figcaption;
+        if (linkFile) {
+            const generic = /^(?:(?:点击|立即)?(?:下载|打开|查看)(?:文件|附件|文档|详情)?|(?:download|open|view)(?: (?:file|attachment|document))?|click here)[\s.!！。»›]*$/i;
+            title = [ariaLabel,caption,node.title,node.textContent,node.querySelector('img[alt]')?.alt,figcaption]
+                .map(value => (value || '').replace(/\s+/g,' ').trim().slice(0,160)).find(value =>
+                    value && !generic.test(value) && !SnagFormat.attachmentMime(value.toLowerCase()));
+            const ext = SnagFormat.attachmentExtension(linkFile);
+            if (ext && !linkFile.downloadName && !SnagFormat.attachmentExtension({name:linkFile.name})) {
+                const base = (title || linkFile.name || 'download').replace(/\.(?:php|aspx?|ashx|cgi|do)$/i,'');
+                linkFile.name = base.toLowerCase().endsWith('.'+ext) ? base : base+'.'+ext;
+            }
+            title ||= linkFile.name;
+        }
         const container = tag === "video" && playerContainer(node);
         const streamId = container && (/^playerDiv_(\d+)$/.exec(container.id)?.[1] || container.dataset.videoId);
         const currentSlot = tag === "video" && node.matches(".dplayer-video") &&
             node.parentElement?.querySelector(":scope > video.dplayer-video-current");
         return {
-            id: nodeIds.get(node), kind, sources, current, biliMain:tag === "video" && mainPlayer(node),
+            id: nodeIds.get(node), kind, sources, current, linkFile, attachment:linkFile?.attachment,
+            biliMain:tag === "video" && mainPlayer(node),
             page: tag === "video" ? videoPage() : undefined,
             playing: (tag === "video" || tag === "audio") && !node.paused && !node.ended && node.readyState >= 1,
             stream: tag === "video" && (!current || current.startsWith("blob:") || !!node.srcObject) &&
@@ -285,7 +323,8 @@
             if (!item) continue;
             if (node.localName==='video' && observedImages.has(node.poster))
                 files.set(node.poster,{...files.get(node.poster),url:node.poster,kind:'image'});
-            if (item.loaded && /^https?:\/\//i.test(item.current)) {
+            // Links already follow the live DOM. A saved rescan must not keep a removed attachment alive.
+            if (!item.linkFile && item.loaded && /^https?:\/\//i.test(item.current)) {
                 files.set(item.current, { ...files.get(item.current), url:item.current, kind:item.kind });
             }
             if (item.biliMain) declared.push(...item.sources);
@@ -440,6 +479,8 @@
             for (const node of imageBoxes.keys()) if (!all.has(node)) { imageResize.unobserve(node); imageBoxes.delete(node); }
             nodes.clear();
             for (const node of all) {
+                const link = node.localName === 'a' ? attachmentLink(node) : undefined;
+                if (node.localName === 'a' && !link && !backgrounds.has(node) && inlinePick?.node !== node) continue;
                 const id = nodeId(node);
                 const addImage = (url,key,role) => {
                     if (!url && role!=='img') return;
@@ -457,7 +498,7 @@
                     continue;
                 }
                 if (!node.matches(mediaSelector)) continue;
-                const item = describe(node);
+                const item = describe(node,link);
                 if (!item) continue;
                 if (node.matches("video.dplayer-video") && !observedSlots.has(node)) {
                     observedSlots.add(node);
@@ -522,8 +563,17 @@
                 if (publishPending || backgroundImages.update()) publish();
             },180);
         }
-        const watchedNodes = mediaSelector + ',source,.ytp-settings-menu,meta[name="referrer" i]';
-        const observation = {childList:true,subtree:true,attributes:true,attributeOldValue:true,
+        const watchedNodes = 'video,audio,img,source,base,.ytp-settings-menu,meta[name="referrer" i]';
+        function relevantAnchor(node) {
+            return node?.localName === 'a' && (nodes.get(nodeIds.get(node)) === node || !!attachmentLink(node));
+        }
+        function hasWatchedNode(node) {
+            if (node.nodeType !== 1) return false;
+            if (node.matches(watchedNodes) || relevantAnchor(node) || node.querySelector(watchedNodes)) return true;
+            for (const link of node.querySelectorAll('a[href]')) if (relevantAnchor(link)) return true;
+            return false;
+        }
+        const observation = {childList:true,subtree:true,characterData:true,attributes:true,attributeOldValue:true,
             attributeFilter:["src","srcset","sizes","href","poster","alt","title","aria-label","aria-labelledby","label","data-quality","type","download","id","data-video-id","name","content","style","class","media","referrerpolicy","data-pswp-src",...SnagPageImages.attributes]};
         const mediaEvents = ["load","loadeddata","loadedmetadata","durationchange","resize","emptied","playing","pause","ended","encrypted"];
         function mediaEvent(event) {
@@ -569,6 +619,11 @@
             if (removed && backgroundImages.prune()) changed=true;
             let checkBackgrounds=false;
             for (const change of changes) {
+                if (change.type === 'characterData') {
+                    const anchor = change.target.parentElement?.closest('a[href]');
+                    if (relevantAnchor(anchor)) changed = true;
+                    continue;
+                }
                 if (change.type === "attributes") {
                     if (!change.target.isConnected || change.target.hasAttribute('data-snag-outline')) continue;
                     const attr=change.attributeName;
@@ -578,7 +633,7 @@
                             (imageBoxes.has(change.target) || change.target.querySelector('img'))) changed=true;
                         if (attr!=='id') continue;
                     }
-                    changed ||= change.target.matches(watchedNodes) || change.target.localName === "meta" ||
+                    changed ||= change.target.matches(watchedNodes) || change.target.localName === "meta" || relevantAnchor(change.target) ||
                         (change.target.localName==='a' && change.target.querySelector('img,video')) ||
                         ((attr==='data-video-id' || attr==='id' && /player/i.test((change.oldValue || '')+' '+change.target.id)) &&
                             (change.target.querySelector('video') || [...shadowRoots.keys()].some(root=>change.target.contains(root.host))));
@@ -590,6 +645,8 @@
                     n.nodeType===1 && (n.matches('style,link[rel~="stylesheet"]') || n.querySelector('style,link[rel~="stylesheet"]')))) {
                     backgroundImages.invalidate(parent); changed=true;
                 }
+                const anchor = change.target.closest?.('a[href]');
+                if (relevantAnchor(anchor)) changed = true;
                 let inserted=false;
                 for (const node of change.addedNodes) if (node.nodeType === 1 && node.isConnected) {
                     if (!node.hasAttribute('data-snag-outline')) {
@@ -602,8 +659,7 @@
                     changed ||= shadowRoots.size !== count;
                 }
                 if (inserted) backgroundImages.changedChildren(change.target);
-                changed ||= [...change.addedNodes,...change.removedNodes].some(n =>
-                    n.nodeType === 1 && (n.matches(watchedNodes) || n.querySelector(watchedNodes)));
+                changed ||= [...change.addedNodes,...change.removedNodes].some(hasWatchedNode);
             }
             if (changed || checkBackgrounds) queue(changed);
         });
@@ -688,7 +744,7 @@
         window.addEventListener("scroll", position, { capture:true, passive:true, signal:life.signal });
         window.addEventListener("resize", position, { signal:life.signal });
         function hit(event) {
-            const media=node=>node.matches?.(mediaSelector+',svg');
+            const media=node=>node.matches?.(mediaSelector+',svg') && (node.localName!=='a' || !!attachmentLink(node));
             const background=node=>node instanceof HTMLElement && SnagPageImages.backgrounds(node,true).length;
             const path=event.composedPath(), direct=path.find(media);
             if (direct) return direct;
@@ -728,7 +784,8 @@
             pickedInShadow.add(node);
             let id = nodeId(node);
             const poster=node.localName==='video' && node.poster && (pickKind==='image' || !node.srcObject && (!node.currentSrc || node.readyState<2));
-            const background=(pickKind==='image' || !node.matches(mediaSelector)) && SnagPageImages.backgrounds(node,true)[0];
+            const background=(pickKind==='image' || !node.matches(mediaSelector) || node.localName==='a' && !attachmentLink(node)) &&
+                SnagPageImages.backgrounds(node,true)[0];
             const selectedImage=node.localName==='img' ? node.currentSrc || node.src : poster ? node.poster : background;
             const local = node.localName === 'svg' || /^(?:blob:|data:image\/)/i.test(selectedImage);
             let inlineFile;

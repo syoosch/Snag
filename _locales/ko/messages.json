@@ -158,8 +158,8 @@
   "sideAll": {
     "message": "All"
   },
-  "sideOther": {
-    "message": "Other"
+  "sideFiles": {
+    "message": "파일"
   },
   "sidePick": {
     "message": "Pick on page"

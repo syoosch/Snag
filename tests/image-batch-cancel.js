@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const {launch,serve,send,html,test,until} = require('./lib/harness');
-const {check,click,panel} = require('./lib/bili-batch');
+const {check,checkAllHistory,click,panel} = require('./lib/bili-batch');
 const {png} = require('./lib/images');
 
 test('图片批次的整批取消',async t => {
@@ -45,7 +45,7 @@ test('图片批次的整批取消',async t => {
         assert.equal(await p.eval('document.querySelector('+JSON.stringify(card+' details')+').open'),false);
         const xy = await p.eval('(()=>{const b='+button+';b.scrollIntoView({block:"nearest"});const r=b.getBoundingClientRect();return [r.x+r.width/2,r.y+r.height/2]})()');
         await p.click(...xy);
-        await check(p,'!!document.querySelector('+JSON.stringify('#downloads-history [data-id="'+id+'"][data-state=cancelled]')+')');
+        await checkAllHistory(p,'!!document.querySelector('+JSON.stringify('#downloads-history [data-id="'+id+'"][data-state=cancelled]')+')');
     };
     await start('current',8);
     assert.ok(await until(()=>held.size===2 && b.files().length===1),'one image saved and two image responses in progress');
@@ -71,7 +71,7 @@ test('图片批次的整批取消',async t => {
     assert.equal((await state('keep')).state,'done');
     await click(p,'downloads-toggle');
     const saved = '#downloads-history [data-id="current"]';
-    await check(p,'!!document.querySelector('+JSON.stringify(saved+' summary')+')');
+    await checkAllHistory(p,'!!document.querySelector('+JSON.stringify(saved+' summary')+')');
     await p.eval('document.querySelector('+JSON.stringify(saved+' summary')+').click()');
     await check(p,'!!document.querySelector('+JSON.stringify(saved+' [data-action=clear]')+')');
     assert.deepEqual(p.errors,[]);

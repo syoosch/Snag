@@ -187,6 +187,8 @@ input[type=checkbox] {accent-color:var(--accent)}
 #help[open] .action-row,#segment-cards {margin-top:8px}
 footer {position:sticky;z-index:2;bottom:0;padding:9px 12px;justify-content:flex-end;background:var(--card);border-top:1px solid var(--line)}
 footer label {margin-right:auto}
+#image-selection-count {flex-basis:100%;color:var(--muted);font-size:var(--type-caption);font-variant-numeric:tabular-nums}
+#attachment-destination {flex-basis:100%;color:var(--muted);font-size:var(--type-caption);overflow-wrap:anywhere}
 @media (min-width:380px) {
     .card-body {grid-template-columns:minmax(96px,30%) minmax(0,1fr);align-items:center;gap:10px}
 }

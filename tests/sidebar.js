@@ -14,6 +14,8 @@ test('新版侧栏：识别、预览、点选、定位与下载', async t => {
         return Buffer.concat([movie,box]);
     }
     const secondMovie = movieWithTag('full'), smallMovie = movieWithTag('lite');
+    const pdf = Buffer.from('%PDF-1.4\n%%EOF');
+    let pdfResponse = 'success';
     const embedded = await serve((req, res, url) => {
         if (url.pathname === '/embed') return html(res, '<img id="cover" alt="Frame image" src="/frame-photo">');
         if (url.pathname === '/frame-photo') { send(req,res,picture,'image/png'); return true; }
@@ -38,7 +40,16 @@ test('新版侧栏：识别、预览、点选、定位与下载', async t => {
             wav.writeUInt32LE(8000,28); wav.writeUInt16LE(1,32); wav.writeUInt16LE(8,34); wav.write('data',36); wav.writeUInt32LE(800,40);
             send(req,res,wav,'audio/wav'); return true;
         }
-        if (url.pathname === '/guide') { send(req,res,Buffer.from('%PDF-1.4\n%%EOF'),'application/pdf'); return true; }
+        if (url.pathname === '/guide') {
+            if (pdfResponse === 'hold') {
+                res.writeHead(200,{'Content-Type':'application/pdf','Content-Length':pdf.length,'Cache-Control':'no-store'});
+                res.write(pdf.subarray(0,7));
+            } else if (pdfResponse === 'forbidden') {
+                res.writeHead(403,{'Cache-Control':'no-store'});
+                res.end();
+            } else send(req,res,pdf,'application/pdf',{'Cache-Control':'no-store'});
+            return true;
+        }
         if (url.pathname === '/playlist') {
             send(req,res,Buffer.from('#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:2\n#EXTINF:1,\nsegment.ts\n#EXT-X-ENDLIST\n'),'application/vnd.apple.mpegurl'); return true;
         }
@@ -148,7 +159,7 @@ test('新版侧栏：识别、预览、点选、定位与下载', async t => {
             await panel.eval(`document.querySelector('${sample} .toggle-details').click();$id("multi").click()`);
         }
     }
-    t.check('全部、视频、音频与其他分类的勾选框固定在封面角或无封面标题右端；整卡可选，详情独立操作，切换多选不挤动标题',true);
+    t.check('全部、视频、音频与文件分类的勾选框固定在封面角或无封面标题右端；整卡可选，详情独立操作，切换多选不挤动标题',true);
     await filter('video');
     await resizePanel(290,900);
     const narrow = await panel.eval(`({columns:getComputedStyle(${row('First movie')}.querySelector('.card-body')).gridTemplateColumns, content:document.documentElement.scrollWidth, viewport:document.documentElement.clientWidth})`);
@@ -168,7 +179,7 @@ test('新版侧栏：识别、预览、点选、定位与下载', async t => {
     const before = browser.files();
     await panel.eval(`${row('Second movie')}.querySelector('.download').click()`);
     assert.deepEqual(await browser.download(before,10000),secondMovie);
-    await wait(`!!${row('Second movie')}.querySelector('.download-state button')`,'saved file action');
+    await wait(`$id('downloads-toggle').dataset.state==='done' && ${row('Second movie')}.querySelector('.download-state').matches(':empty') && !${row('Second movie')}.querySelector('.download').disabled`,'completed download is signaled in the toolbar and the card is ready again');
     t.check('侧栏选中视频后保存的 MP4 与原文件逐字节一致',true);
     await panel.eval(`(() => {const select=${row('Second movie')}.querySelector('.quality');select.selectedIndex=Array.from(select.options).findIndex(o=>o.textContent.includes('Small'));select.dispatchEvent(new Event('change'));})()`);
     const beforeVariant = browser.files();
@@ -232,9 +243,38 @@ test('新版侧栏：识别、预览、点选、定位与下载', async t => {
     assert.ok(await panel.eval("document.querySelector('.file-format').textContent==='WAV' && document.querySelector('.file-size').textContent===bytes(844)"));
     await filter('other');
     await wait("document.querySelector('.resource')?.dataset.kind==='other'",'PDF');
-    t.check('后台下载的 PDF 出现在其他分类，定位按钮显示不可用',await panel.eval("document.querySelector('.resource .locate').disabled"));
+    t.check('后台抓取的 PDF 出现在文件分类，定位按钮显示不可用',await panel.eval("document.querySelector('.resource .locate').disabled"));
     assert.ok(await panel.eval("document.querySelector('.resource-context').textContent===i18n.sideDocument && document.querySelector('.file-format').textContent==='PDF' && document.querySelector('.file-size').textContent===bytes(14)"));
     t.check('图片、音频与文档在相同位置显示格式和实测大小，图片及文档没有编码控件',true);
+    const pdfButton = 'document.querySelector("#cards .resource .download")';
+    const pdfStatus = 'document.querySelector("#cards .resource .download-state")';
+    pdfResponse = 'hold';
+    const requests = site.log.filter(r=>r.path==='/guide').length;
+    await panel.eval(pdfButton+'.click();'+pdfButton+'.click()');
+    await wait(pdfButton+'.disabled && '+pdfStatus+'.querySelector("button")?.textContent===i18n.mediaCancel','direct file can be cancelled');
+    assert.equal(site.log.filter(r=>r.path==='/guide').length,requests+1);
+    await panel.eval(pdfStatus+'.querySelector("button").click()');
+    await wait(pdfStatus+'.matches(":empty") && !'+pdfButton+'.disabled','user cancellation restores the download button');
+    await wait('chrome.runtime.sendMessage({downloadHistory:"list"}).then(rows=>rows.some(r=>r.state==="cancelled" && r.error==="USER_CANCELED"))','history retains the cancellation');
+
+    pdfResponse = 'forbidden';
+    const disableInternalDownloader = await panel.eval('G.disableInternalDownloader');
+    await panel.eval('G.disableInternalDownloader=true');
+    for (const dismiss of [true,false]) {
+        await panel.eval(pdfButton+'.click()');
+        await wait(pdfStatus+'.dataset.state==="failed" && '+pdfStatus+'.querySelectorAll("button").length===2','interruption shows retry and dismiss');
+        if (dismiss) {
+            await panel.eval(pdfStatus+'.lastElementChild.click()');
+            await wait(pdfStatus+'.matches(":empty") && !'+pdfButton+'.disabled','dismiss card interruption');
+        }
+    }
+    await panel.eval('G.disableInternalDownloader='+JSON.stringify(disableInternalDownloader));
+    pdfResponse = 'success';
+    const beforeRetry = browser.files();
+    await panel.eval(pdfStatus+'.querySelector("button").click()');
+    assert.deepEqual(await browser.download(beforeRetry),pdf);
+    await wait(pdfStatus+'.matches(":empty") && !'+pdfButton+'.disabled && $id("downloads-toggle").dataset.state==="done"','retry completion goes to the toolbar');
+    t.check('浏览器直存文件防重复，主动取消后恢复普通下载按钮，服务器拒绝后可清除提示或重试',true);
     assert.deepEqual(await panel.eval("["+
         "{type:'image/avif',name:'frame.jpg@180w.avif'}, {type:'audio/mp4',ext:'m4s'}, "+
         "{type:'application/octet-stream',name:'Paper',url:'https://example.test/guide.pdf?v=1'}, "+

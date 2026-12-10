@@ -91,7 +91,7 @@ function cardMetadata(group,track,duration) {
     const mode = mainDownloadMode(group,track);
     const saved = mediaJobs.findLast(j => j.tabId === tabId && j.key === track.key && j.mode === mode && j.state === "done" && j.result)?.result ||
         outcomes.get(track.key)?.result;
-    const ext = SnagFormat.extension(record);
+    const ext = (isPageAttachment(group) && SnagFormat.attachmentExtension(group.point.linkFile || {})) || SnagFormat.extension(record);
     let format = isM3U8(record) ? "HLS" : isMPD(record) ? "DASH" : ext.toUpperCase();
     const amount = downloadSize(group,track,duration);
     let size = amount.text, sizeLabel = amount.pictureOnly ? i18n.sidePictureSize : i18n.sideCardSize, formatLabel = i18n.sideCardFormat;

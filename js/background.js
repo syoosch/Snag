@@ -353,17 +353,24 @@ function sidebarPageFile(file, tabId, checkSize) {
     if (!inline && !/^https?:\/\//i.test(file?.url)) return null;
     try {
         const url = new URL(file.url);
-        const [name, ext] = inline ? [file.name,SnagFormat.extension({type:file.type})] : fileNameParse(url.pathname);
-        const type = file.type || fileMimeHints.get(ext) || (["video","audio","image"].includes(file.kind) ? file.kind + "/*" : "");
+        const [name,ext] = inline ? [file.name,SnagFormat.extension({type:file.type})] : file.name ?
+            [file.name,SnagFormat.extension({name:file.name}) || SnagFormat.extension({type:file.type}) || undefined] :
+            fileNameParse(url.pathname);
+        const type = file.type || fileMimeHints.get(ext) || SnagFormat.attachmentMime(ext) ||
+            (["video","audio","image"].includes(file.kind) ? file.kind + "/*" : "");
         const size = file.size;
-        const accepted = CheckExtension(ext, size) || (type && CheckType(type, size));
-        if (accepted !== true) return null;
+        const extensionRule = CheckExtension(ext,size), typeRule = type && CheckType(type,size);
+        if (file.attachment) {
+            // An explicit download link also covers file types absent from the network sniffing rules.
+            if (extensionRule === 'break' || typeRule === 'break') return null;
+        } else if ((extensionRule || typeRule) !== true) return null;
         if (checkSize && size == null) {
-            const rule = G.Ext.get(ext) || G.Type.get(type.split("/")[0] + "/*") || G.Type.get(type);
-            if (Number(rule?.size) > 0) return null;
+            const extRule = G.Ext.get(ext), mimeRule = G.Type.get(type.split("/")[0] + "/*") || G.Type.get(type);
+            if (Number((extRule || mimeRule)?.size) > 0 || file.attachment && Number(mimeRule?.size) > 0) return null;
         }
         if (excludedCaptureUrl(url.href)) return null;
-        return { name, ext, url:url.href, type, responseType:file.type, size, tabId, fromPage:true,inline:inline || undefined };
+        return { name, ext, url:url.href, type, responseType:file.type, size, tabId, fromPage:true,
+            attachment:file.attachment || undefined,downloadName:file.downloadName,inline:inline || undefined };
     } catch { return null; }
 }
 

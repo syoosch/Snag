@@ -138,7 +138,7 @@ test('B 站连续播放时的实际画质、编码和保存文件',async t => {
         const select=document.querySelector('#cards .quality-tier');
         select.value='qn:'+id; select.dispatchEvent(new Event('change'));
     },id);
-    await wait('document.querySelector("#cards .download-state")?.dataset.state==="done"','1080p60 finished on its resource card');
+    await wait('$id("downloads-toggle").dataset.state==="done" && document.querySelector("#cards .download-state")?.matches(":empty")','1080p60 completion is signaled in the toolbar');
     assert.ok(await panel.eval(sizeLabel+'===i18n.sideCardSize && '+size+'===bytes('+saved.length+')'),'finished size equals bytes in the saved MP4');
     const cardsTop = () => panel.eval('document.querySelector("#cards").getBoundingClientRect().top + scrollY');
     const beforeSwitch = await cardsTop();
@@ -151,7 +151,7 @@ test('B 站连续播放时的实际画质、编码和保存文件',async t => {
     const savedName = browser.files().find(name=>!before.includes(name) && name.endsWith('.mp4'));
     assert.ok(savedName);
     await panel.eval('document.querySelector("#downloads-toggle").click()');
-    await wait('!document.querySelector("#downloads-panel").hidden && [...document.querySelectorAll("#downloads-history [data-state=done] summary strong")].some(n=>n.textContent==='+JSON.stringify(savedName)+')','completed 1080p60 file remains in the toolbar history');
+    await wait('!document.querySelector("#downloads-panel").hidden && [...document.querySelectorAll("#downloads-history [data-state=done] .download-name")].some(n=>n.textContent==='+JSON.stringify(savedName)+')','completed 1080p60 file remains in the toolbar history');
     await panel.eval('document.querySelector("#downloads-close").click()');
     t.check('下载 1080p60 后切到 1080p 高清，资源列表保持原位，右上角下载历史仍可找到该文件',true);
     await chooseTier(64);

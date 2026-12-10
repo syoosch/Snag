@@ -19,6 +19,10 @@ function resourceKind(record) {
     return "other";
 }
 
+function isPageAttachment(group) {
+    return group.kind === 'other' && group.point?.attachment === true;
+}
+
 function sidebarGroups(records, frames, pickedKey, currentVideo, route, sources = [], streams = new Map()) {
     const byAddress = new Map(), byRendition = new Map();
     const metadata = new Map();
@@ -79,7 +83,8 @@ function sidebarGroups(records, frames, pickedKey, currentVideo, route, sources 
         // The capture engine de-duplicates equal URLs across frames. An explicitly
         // picked second occurrence can still refer to exactly the same captured file.
         const pointMatch = candidates.find(({item}) => item.key === pickedKey) ||
-            matches.find(({item}) => item.kind !== "other") || matches[0];
+            matches.find(({item}) => item.kind !== "other") || matches[0] ||
+            candidates.find(({item}) => item.attachment && item.frameId !== record.frameId);
         const match = candidates.find(source => source.item === pointMatch?.item && source.codec && source.label) ||
             candidates.find(source => source.item === pointMatch?.item && source.codec) ||
             candidates.find(source => source.item === pointMatch?.item && source.label) ||
@@ -100,8 +105,10 @@ function sidebarGroups(records, frames, pickedKey, currentVideo, route, sources 
         const kind = match?.kind || description?.kind || bili?.kind || (bili && explicitKind) ||
             (point?.kind === "other" ? null : point?.kind) || resourceKind(record);
         const rawSegment = /^(m4s|ts|m2ts|cmfv|cmfa)$/i.test(record.ext) && !bili && !point;
+        // A file keeps its selection when a page adds or removes a link to an already captured URL.
+        const fileKey = kind === 'other' && !rawSegment ? 'file:' + url : null;
         const key = info?.episodeId ? "episode:" + info.cid : bili?.key ||
-            (directEpisode && info ? partGroup || "bili:" + info.cid + "-1" : point?.key || recordKey);
+            (directEpisode && info ? partGroup || "bili:" + info.cid + "-1" : fileKey || point?.key || recordKey);
         if (!groups.has(key)) {
             groups.set(key, { key, kind, point, info, rawSegment, biliId:bili?.cid || (directEpisode ? info?.cid : undefined), tracks:[] });
         }

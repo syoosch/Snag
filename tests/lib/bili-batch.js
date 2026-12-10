@@ -8,6 +8,20 @@ const input = (s,id,value,event='input') => call(s,(id,v,event)=>{
     const n = document.getElementById(id); n.value = v; n.dispatchEvent(new Event(event,{bubbles:true}));
 },id,value,event);
 const check = async (s,expression,why) => assert.ok(await until(()=>s.eval(expression),12000),why || expression);
+async function checkAllHistory(session,expression) {
+    assert.ok(await until(async () => {
+        if (!await session.eval('!$id("downloads-panel").hidden && !$id("downloads-scroll").hidden')) return false;
+        if (await session.eval('$id("downloads-more").getClientRects().length > 0')) {
+            await click(session,'downloads-more');
+            return false;
+        }
+        if (await session.eval('!$id("downloads-tail").hidden')) {
+            await session.eval('$id("downloads-scroll").scrollTop=$id("downloads-scroll").scrollHeight');
+            return false;
+        }
+        return session.eval(expression);
+    },12000),expression);
+}
 async function checkContrast(panel,selectors) {
     for (const theme of ['light','dark']) {
         await panel.send('Emulation.setEmulatedMedia',{features:[{name:'prefers-color-scheme',value:theme}]});
@@ -50,4 +64,4 @@ async function panel(browser,tab,reply,width=320) {
     await check(p,'typeof BiliWorkbench!=="undefined" && !loading && !!tabId');
     return p;
 }
-module.exports = {call,click,input,check,checkContrast,json,host,panel};
+module.exports = {call,click,input,check,checkAllHistory,checkContrast,json,host,panel};

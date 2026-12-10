@@ -299,7 +299,7 @@ test('分片进度、有限重试和离屏任务清理',async t => {
             card+'.querySelector(".download-state").textContent.includes(bytes('+progress.bytes+')) && '+
             'document.documentElement.scrollWidth<=innerWidth && '+button+'.getBoundingClientRect().right<=innerWidth')));
         await panel.eval('document.querySelector("[data-filter=image]").click(); $id("downloads-toggle").click()');
-        const task = 'document.querySelector('+JSON.stringify('#downloads-active .download-entry[data-id="'+progress.id+'"] > summary')+')';
+        const task = 'document.querySelector('+JSON.stringify('#downloads-active .download-entry[data-id="'+progress.id+'"]')+')';
         assert.ok(await until(()=>panel.eval(task+'?.innerText.includes("4/116") && '+task+'.innerText.includes("3%") && '+
             task+'.innerText.includes(bytes('+progress.bytes+')) && '+task+'.getBoundingClientRect().right<=innerWidth')));
         await panel.eval('$id("downloads-close").click(); document.querySelector("[data-filter=video]").click()');

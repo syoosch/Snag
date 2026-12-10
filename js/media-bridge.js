@@ -153,20 +153,23 @@ const MediaHost = (() => {
         if (page === toolUrl && m.op === 'warm') { await ensureHost(); return; }
         if (page !== panelUrl) throw new Error('mediaUnavailable');
         if (!['start','list','historySnapshot','cancel','retry','retryFolder','clear','catalog','batchStart','batchControl','imagePreview',
-            'imageBatchStart','imageBatchFolder','imageBatchRetry','imageBatchCancel'].includes(m.op)) throw new Error('mediaUnavailable');
+            'imageBatchStart','imageBatchFolder','imageBatchRetry','imageBatchCancel','attachmentBatchStart'].includes(m.op)) throw new Error('mediaUnavailable');
+        if (m.op === 'imageBatchStart' || m.op === 'attachmentBatchStart') {
+            const {tabId} = m.request;
+            if (!G.enable || G.damn && G.damnUrlSet.has(tabId) || (G.blockUrlWhite ? !G.blockUrlSet.has(tabId) : G.blockUrlSet.has(tabId)))
+                throw new Error('mediaUnavailable');
+        }
         if (m.op === 'imageBatchStart') {
             const {items,tabId} = m.request;
             // Only inferred originals need the size/type/URL checks used by sidebarPageFiles.
             // Perform that step here so the sending sidebar can close as soon as it posts the batch.
-            if (!G.enable || G.damn && G.damnUrlSet.has(tabId) || (G.blockUrlWhite ? !G.blockUrlSet.has(tabId) : G.blockUrlSet.has(tabId)))
-                throw new Error('mediaUnavailable');
             for (const {file} of items) if (file.imageVersions) file.imageVersions = file.imageVersions.filter(candidate =>
                 !candidate.upgrade || !!sidebarPageFile({url:candidate.url,kind:'image'},tabId,true));
         }
         if (['list','historySnapshot'].includes(m.op) && !await hasHost() && !creating) return m.op === 'list' ? [] : null;
         await ensureHost();
         const command = {op:m.op,id:m.id};
-        if (['start','retry','catalog','batchStart','imagePreview','imageBatchStart'].includes(m.op)) command.request = m.request;
+        if (['start','retry','catalog','batchStart','imagePreview','imageBatchStart','attachmentBatchStart'].includes(m.op)) command.request = m.request;
         if (['retry','imageBatchRetry'].includes(m.op) && m.browserFallback === true) command.browserFallback = true;
         if (m.op === 'imageBatchFolder' || m.op === 'imageBatchRetry') command.keys = m.keys;
         if (m.op === 'batchControl') Object.assign(command,{action:m.action,key:m.key});

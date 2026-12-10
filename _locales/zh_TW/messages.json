@@ -158,8 +158,8 @@
   "sideAll": {
     "message": "全部"
   },
-  "sideOther": {
-    "message": "其他"
+  "sideFiles": {
+    "message": "檔案"
   },
   "sidePick": {
     "message": "到網頁上選"

@@ -66,6 +66,7 @@
         "contextMenus",
         "declarativeNetRequest",
         "downloads",
+        "downloads.open",
         "offscreen",
         "scripting",
         "sidePanel",

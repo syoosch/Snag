@@ -27,6 +27,7 @@
   <script defer src="js/image-sources.js"></script>
   <script defer src="js/sidebar-images.js"></script>
   <script defer src="js/sidebar-image-preview.js"></script>
+  <script defer src="js/sidebar-image-viewer.js"></script>
   <script defer src="js/i18n.js"></script>
   <script defer src="js/save-folders.js"></script>
   <script defer src="js/bili-catalog.js"></script>
@@ -36,6 +37,7 @@
   <script defer src="js/sidebar-metadata.js"></script>
   <script defer src="js/sidebar.js"></script>
   <script defer src="js/bili-workbench.js"></script>
+  <script defer src="js/download-files.js"></script>
   <script defer src="js/download-panel.js"></script>
 </head>
 <body>
@@ -53,6 +55,7 @@
       </button>
       <section id="downloads-panel" aria-labelledby="downloads-title" hidden>
         <div class="downloads-heading"><h2 id="downloads-title" data-i18n="downloadPanelTitle"></h2>
+          <button type="button" id="downloads-clear" class="text-btn" data-i18n="downloadPanelClear" hidden></button>
           <button id="downloads-close" type="button" class="icon-btn" data-i18n-title="close"><svg class="ui-icon" aria-hidden="true"><use href="img/interface.svg#close"></use></svg><span class="sr-only" data-i18n="close"></span></button>
         </div>
         <p id="downloads-message" role="status"></p>
@@ -60,8 +63,10 @@
           <p id="downloads-empty" data-i18n="downloadPanelEmpty" hidden></p>
           <section id="downloads-active" hidden><h3 data-i18n="downloadPanelActive"></h3><div class="download-entries"></div></section>
           <section id="downloads-history" hidden>
-            <div class="downloads-heading"><h3 data-i18n="downloadPanelHistory"></h3><button type="button" id="downloads-clear" class="text-btn" data-i18n="downloadPanelClear"></button></div>
+            <h3 class="sr-only" data-i18n="downloadPanelHistory"></h3>
             <div class="download-days"></div>
+            <button type="button" id="downloads-more" data-i18n="downloadPanelMore" hidden></button>
+            <div id="downloads-tail" aria-hidden="true" hidden></div>
           </section>
         </div>
       </section>
@@ -158,6 +163,30 @@
       <button id="bili-start" class="primary" disabled><svg class="ui-icon" aria-hidden="true"><use href="img/interface.svg#download"></use></svg><span></span></button>
     </div>
   </section>
+  <dialog id="image-viewer" aria-labelledby="viewer-title">
+    <div class="viewer-heading">
+      <h2 id="viewer-title"></h2>
+      <button id="viewer-close" class="icon-btn" type="button" data-i18n-title="close"><svg class="ui-icon" aria-hidden="true"><use href="img/interface.svg#close"></use></svg><span class="sr-only" data-i18n="close"></span></button>
+    </div>
+    <div id="viewer-stage">
+      <img id="viewer-image" alt="" referrerpolicy="no-referrer" hidden>
+      <span id="viewer-status" role="status"></span>
+    </div>
+    <div class="viewer-details"><span id="viewer-meta"></span><button id="viewer-original" class="text-btn" type="button" data-i18n="imageViewOriginal" hidden></button></div>
+    <div class="viewer-controls">
+      <label><input id="viewer-select" type="checkbox" autofocus aria-keyshortcuts="Space"><span data-i18n="viewerSelect"></span></label>
+      <div class="viewer-pager">
+        <button id="viewer-prev" type="button" data-i18n-title="viewerPrevious" aria-keyshortcuts="ArrowLeft"><svg class="ui-icon" aria-hidden="true"><use href="img/interface.svg#chevron"></use></svg><span class="sr-only" data-i18n="viewerPrevious"></span></button>
+        <span id="viewer-position" aria-live="polite" aria-atomic="true"></span>
+        <button id="viewer-next" type="button" data-i18n-title="viewerNext" aria-keyshortcuts="ArrowRight"><svg class="ui-icon" aria-hidden="true"><use href="img/interface.svg#chevron"></use></svg><span class="sr-only" data-i18n="viewerNext"></span></button>
+      </div>
+    </div>
+  </dialog>
+  <dialog id="download-delete-confirm" aria-labelledby="download-delete-title" aria-describedby="download-delete-name download-delete-warning">
+    <h2 id="download-delete-title" data-i18n="downloadPanelDelete"></h2>
+    <p id="download-delete-name"></p><p id="download-delete-warning" data-i18n="downloadPanelDeleteWarning"></p>
+    <form method="dialog"><button value="cancel" autofocus data-i18n="mediaCancel"></button><button value="delete" data-i18n="downloadPanelConfirmDelete"></button></form>
+  </dialog>
   <dialog id="folder-fallback"><p data-i18n="folderDenied"></p><form method="dialog"><button value="cancel" data-i18n="sideBack"></button><button class="primary" value="browser" data-i18n="folderContinue"></button></form></dialog>
   <dialog id="batch-confirm" aria-labelledby="batch-confirm-text"><p id="batch-confirm-text"></p><form method="dialog"><button value="cancel" data-i18n="mediaCancel" autofocus></button><button class="primary" value="save" data-i18n="download"></button></form></dialog>
   <section id="playback-view" hidden>
@@ -165,8 +194,11 @@
     <iframe id="sidebar-playback" title="Playback"></iframe>
   </section>
   <footer id="batch" hidden>
+    <p id="attachment-destination" hidden></p>
+    <span id="image-selection-count" role="status" hidden></span>
     <label><input type="checkbox" id="select-all"><span data-i18n="selectAll"></span></label>
     <label id="image-folder-option" hidden><input id="image-folder" type="checkbox"><span data-i18n="imagePageFolder"></span></label>
+    <label id="image-number-option" hidden><input id="image-number" type="checkbox"><span data-i18n="imagePageNumber"></span></label>
     <button id="copy-selected" data-i18n="sideCopyLinks"></button>
     <button id="save-selected" class="primary" data-i18n="download"></button>
   </footer>
@@ -175,6 +207,7 @@
       <div class="card-body">
         <div class="card-preview">
           <div class="thumb" aria-hidden="true"><span></span></div>
+          <button class="image-open-viewer icon-btn" type="button" data-i18n-title="imageBrowse" hidden><svg class="ui-icon" aria-hidden="true"><use href="img/interface.svg#search"></use></svg><span class="sr-only" data-i18n="imageBrowse"></span></button>
           <label class="select-resource" hidden><input type="checkbox" class="check"><span class="sr-only"></span></label>
         </div>
         <div class="caption">

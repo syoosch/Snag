@@ -3,7 +3,7 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const {launch,serve,send,html,fixture,intercept,test,until} = require('./lib/harness');
-const {call,click,check,host,panel,json} = require('./lib/bili-batch');
+const {call,click,check,checkAllHistory,host,panel,json} = require('./lib/bili-batch');
 
 test('下载面板释放后台任务、临时音轨与分集标记',async t => {
     const b = await launch({offline:true}); t.defer(b.close);
@@ -63,8 +63,11 @@ test('下载面板释放后台任务、临时音轨与分集标记',async t => {
     const entry = id => 'document.querySelector('+JSON.stringify('.download-entry[data-id="'+id+'"]')+')';
     async function rowAction(id,name) {
         const el = entry(id);
-        await check(manager,'!!'+el);
-        if (!await manager.eval(el+'.open')) await manager.eval(el+'.querySelector("summary").click()');
+        if (name==='clear') await checkAllHistory(manager,'!!'+el);
+        else await check(manager,'!!'+el);
+        if (await manager.eval(el+'.matches("details:not([open])")')) await manager.eval(el+'.querySelector("summary").click()');
+        if (name === 'clear' && await manager.eval(el+'.matches("article")'))
+            await manager.eval(el+'.querySelector("[data-action=more]").click()');
         const button = el+'.querySelector('+JSON.stringify('[data-action="'+name+'"]')+')';
         await check(manager,'!!'+button);
         await manager.eval(button+'.click()');
@@ -171,8 +174,7 @@ test('下载面板释放后台任务、临时音轨与分集标记',async t => {
             assert.ok((await cache()).includes(active.id),'active media retained its working directory');
             held.get('/hold-active')(); held.delete('/hold-active');
             held.get('/hold-episode')(); held.delete('/hold-episode');
-            await check(manager,entry(active.id)+'?.dataset.state==="done"');
-            await check(manager,entry(activeBatch.id)+'?.dataset.state==="done"');
+            await checkAllHistory(manager,entry(active.id)+'?.dataset.state==="done" && '+entry(activeBatch.id)+'?.dataset.state==="done"');
         }
         t.check(clearAll ? '清空历史释放终态记录和 OPFS，开放工作台更新，活动下载继续并成功保存' :
             '逐条清理分集、失败与取消任务，已保存分集保留，跨网页状态与历史数据库同步',true);

@@ -141,8 +141,8 @@ const SidebarImages = (() => {
         const m=track.image;
         return [m?.width && m.height && m.width+' × '+m.height,m?.format,m?.size && bytes(m.size)].filter(Boolean);
     }
-    function compare(a,b) {
-        const x=a.tracks[0].image,y=b.tracks[0].image, sort=$id('image-sort').value;
+    function compare(a,b,sort = $id('image-sort').value) {
+        const x=a.tracks[0].image,y=b.tracks[0].image;
         const area = y.width*y.height-x.width*x.height;
         if (sort==='size') return y.size-x.size || area || a.order-b.order;
         if (sort==='pixels') return area || y.size-x.size || a.order-b.order;
