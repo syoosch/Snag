@@ -78,7 +78,7 @@ const SnagDownloadHistory = (() => {
     function fields(obj,names) {
         return Object.fromEntries(names.filter(k => obj?.[k] != null).map(k => [k,obj[k]]));
     }
-    const progress = ['mode','error','total','bytes','fileId','filename','totalParts','completedParts','segmentProgress','expires','clip','clipStrategy'];
+    const progress = ['mode','error','total','bytes','fileId','filename','totalParts','completedParts','segmentProgress','danmakuProgress','expires','clip','clipStrategy'];
     function jobFields(job) {
         const info = fields(job,progress);
         if (job.destination) info.destination = fields(job.destination,['folder','path']);
@@ -112,7 +112,7 @@ const SnagDownloadHistory = (() => {
         if (job.rows) {
             const saved = new Map(old?.rows?.map(r => [r.fileId,r]));
             row.rows = job.rows.map(r => {
-                const item = fields(r,['key','title','state','error','code','quality','codec','audioCodec','size','fileId','filename']);
+                const item = fields(r,['key','title','state','error','code','notice','quality','codec','audioCodec','size','fileId','filename']);
                 if (item.fileId != null) {
                     drop(nativeId(item.fileId));
                     keepFileState(item,saved.get(item.fileId));

@@ -89,14 +89,18 @@ function qualityLabel(group,track,duration,siteTier) {
 function cardMetadata(group,track,duration) {
     const record = track.record, media = group.kind === "video" || group.kind === "audio";
     const mode = mainDownloadMode(group,track);
-    const saved = mediaJobs.findLast(j => j.tabId === tabId && j.key === track.key && j.mode === mode && !j.clip && j.state === "done" && j.result)?.result ||
-        outcomes.get(track.key)?.result;
+    const saved = mediaJobs.findLast(j => j.tabId === tabId && j.key === track.key && j.mode === mode && !j.clip && j.state === "done" &&
+        j.result && (mode !== 'mkv' || BiliTracks.matches(group,j.trackOptions)))?.result ||
+        (mode !== 'mkv' && outcomes.get(track.key)?.result);
     const ext = (isPageAttachment(group) && SnagFormat.attachmentExtension(group.point.linkFile || {})) || SnagFormat.extension(record);
     let format = isM3U8(record) ? "HLS" : isMPD(record) ? "DASH" : ext.toUpperCase();
     const amount = downloadSize(group,track,duration);
     let size = amount.text, sizeLabel = amount.pictureOnly ? i18n.sidePictureSize : i18n.sideCardSize, formatLabel = i18n.sideCardFormat;
     let codec = track.codec || SnagFormat.codec(record.codecs || record.type,group.kind), codecLabel = i18n.sideCodec;
-    if (track.segments) {
+    if (mode === 'mkv') {
+        format = 'MKV';
+        formatLabel = i18n.sideExpectedFormat;
+    } else if (track.segments) {
         format = "MP4";
         formatLabel = i18n.sideExpectedFormat;
         const versions = track.videoVersions || [];

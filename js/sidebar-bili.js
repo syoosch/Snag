@@ -26,7 +26,7 @@ globalThis.SnagBili = (() => {
             (byPart ? (item.page ?? 1) === route.part : !!route.cid || Number(data.videos || pages.length) === 1));
         if (!page || !/^\d+$/.test(String(page.cid)) || Number(page.cid) <= 0) return;
         const title = data.pages?.length > 1 || data.videos > 1 ? [data.title, page.part].filter(Boolean).join(" · ") : data.title;
-        return { route:route.key, id:route.id, cid:String(page.cid), title:String(title || "").slice(0,200),
+        return { route:route.key, id:route.id, aid:data.aid, cid:String(page.cid), title:String(title || "").slice(0,200),
             poster:/^https?:\/\//i.test(data.pic || "") ? data.pic : "", duration:Number(page.duration) || 0 };
     }
 
@@ -36,23 +36,33 @@ globalThis.SnagBili = (() => {
         const belongs = item => item && /^[1-9]\d*$/.test(String(item.cid)) && /^[1-9]\d*$/.test(String(item.epId)) &&
             (!id || String(item.epId) === String(id)) && (route.episodeId || String(item.seasonId) === route.seasonId &&
                 (!active.cid || String(item.cid) === String(active.cid)));
-        let item = (page.entries || []).find(belongs);
+        const entries = page.entries || [];
+        let item = entries.find(belongs);
         let series = page.series, poster = page.poster;
-        if ((!item?.index && !item?.subtitle) && catalog && (!route.seasonId || String(catalog.season_id) === route.seasonId)) {
+        const expected = item || (belongs(active) && active);
+        const sameEpisode = (a,b) => String(a.cid) === String(b.cid) && String(a.epId) === String(b.epId);
+        let listed;
+        if (catalog && (!route.seasonId || String(catalog.season_id) === route.seasonId)) {
             const episodes = [...(catalog.episodes || []),...(catalog.section || []).flatMap(section => section.episodes || [])];
-            const match = episodes.find(ep => (!route.episodeId && active.cid) ? String(ep.cid) === String(active.cid) : String(ep.id) === String(id));
-            const entry = match && {cid:match.cid,epId:match.id,seasonId:catalog.season_id,index:match.title,
+            const match = episodes.find(ep => (!route.episodeId && active.cid) ? String(ep.cid) === String(active.cid) : String(ep.id || ep.ep_id) === String(id));
+            const entry = match && {cid:match.cid,aid:match.aid,epId:match.id || match.ep_id,seasonId:catalog.season_id,index:match.title,
                 subtitle:match.long_title,cover:match.cover};
-            if (belongs(entry)) { item = entry; series = catalog.season_title || catalog.title; poster = catalog.cover; }
+            if (belongs(entry) && (!expected || sameEpisode(expected,entry))) {
+                listed = entry;
+                if (!item?.index && !item?.subtitle) { item = entry; series = catalog.season_title || catalog.title; poster = catalog.cover; }
+            }
         }
         if (!item && belongs(active)) item = active;
         if (!item) return;
+        // Episode titles and the AV number can come from different player snapshots.
+        const aid = [item,active,...entries,listed].find(source => source && sameEpisode(item,source) &&
+            (typeof source.aid === "string" || Number.isSafeInteger(source.aid)) && /^[1-9]\d{0,18}$/.test(source.aid))?.aid;
         const index = String(item.index || "");
         const label = /^\d+(?:\.\d+)?$/.test(index) ? chrome.i18n.getMessage("sideEpisode",index) : index;
         const title = label || item.subtitle ? [series,label,item.subtitle].filter(Boolean).join(" · ") : page.title || series;
         const cover = String(item.cover || poster || "").replace(/^\/\//,"https://")
             .replace(/^http:(?=\/\/(?:[\w-]+\.)*hdslb\.com\/)/i,"https:");
-        return {route:route.key,cid:String(item.cid),episodeId:String(item.epId),episodeLabel:label || item.subtitle,
+        return {route:route.key,cid:String(item.cid),aid,episodeId:String(item.epId),episodeLabel:label || item.subtitle,
             title:String(title || "").slice(0,200),
             poster:/^https?:\/\//i.test(cover) ? cover : "",duration:page.playerDuration || item.duration || 0};
     }
@@ -189,12 +199,17 @@ globalThis.SnagBili = (() => {
             const vid = result?.video_info;
             const legacy = state?.epInfo, media = state?.mediaInfo;
             const meta = key => document.querySelector('meta[property="og:' + key + '"]')?.content;
-            const live = {cid:manifest?.cid || active?.cid,epId:manifest?.episodeId || active?.epId || active?.epid || active?.ep_id,
+            const episodeId = entry => entry?.episodeId || entry?.epId || entry?.epid || entry?.ep_id;
+            const live = {cid:liveCid,epId:episodeId(manifest) || episodeId(active),
                 seasonId:manifest?.seasonId || active?.seasonId || active?.season_id};
+            live.aid = [manifest,active].find(entry => entry?.aid && String(entry.cid) === String(live.cid) &&
+                String(episodeId(entry)) === String(live.epId))?.aid;
             const first = {cid:business?.episode_info?.cid || result?.arc?.cid,epId:details?.episode_id || business?.episode_info?.ep_id,
                 seasonId:result?.supplement?.ogv_season_info?.season_id || business?.season_info?.season_id,
                 index:details?.index_title,subtitle:details?.long_title,duration:vid?.is_preview ? 0 : (Number(vid?.timelength) || 0)/1000};
-            episode = {active:live,entries:[first,legacy && {cid:legacy.cid,epId:legacy.id || legacy.ep_id,
+            first.aid = [business?.episode_info,result?.arc].find(entry => entry?.aid && String(entry.cid) === String(first.cid) &&
+                (!episodeId(entry) || String(episodeId(entry)) === String(first.epId)))?.aid;
+            episode = {active:live,entries:[first,legacy && {cid:legacy.cid,aid:legacy.aid,epId:legacy.id || legacy.ep_id,
                 seasonId:legacy.season_id || media?.season_id,index:legacy.title,subtitle:legacy.long_title || legacy.longTitle,cover:legacy.cover}],
                 series:meta("title") || media?.season_title || media?.title,poster:meta("image") || media?.cover,
                 title:(document.querySelector("#player-title h1,h1")?.textContent || document.title).trim().slice(0,200),
@@ -264,7 +279,8 @@ globalThis.SnagBili = (() => {
             {key:season ? 'ugc/'+season.id : 'video/'+(data.bvid || route.id),title:season?.title || data.title,
                 count:season?.ep_count || season?.sections?.reduce((n,s)=>n+(s.episodes?.length || 0),0) || data.pages?.length || data.videos} : null;
         return { page:location.href, catalogHint, knowsRoute:typeof snagBiliRoute === "function", observesLists:typeof window.__snagBiliList === "function",
-            selection, pending, info, playing, episode, menuCid, playback, formats, batchRestricted, dash:dash && {
+            selection, pending, info, playing, episode, menuCid, playback, formats, batchRestricted, liveCid,
+            conflictingCid:!!(manifest?.cid && active?.cid && String(manifest.cid) !== String(active.cid)), dash:dash && {
             duration:dash.duration,
             video:dash.video?.slice(0,128).map(track), audio:dash.audio?.slice(0,32).map(track),
             flac:{audio:track(dash.flac?.audio)}, dolby:{audio:dash.dolby?.audio?.slice(0,16).map(track)} } };

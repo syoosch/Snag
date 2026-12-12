@@ -94,6 +94,24 @@
 #bili-policy label:not(.policy-flag) {display:grid; grid-template-columns:minmax(4em,auto) minmax(0,1fr); align-items:center; gap:6px; font-size:var(--type-control)}
 #bili-policy select {width:100%; font-size:var(--type-control)}
 .policy-flag {display:flex; align-items:center; gap:6px; font-size:var(--type-control)}
+#bili-tracks {min-width:0}
+#bili-tracks:has(#bili-language-options:not([hidden])) {grid-column:1/-1}
+.batch-track-controls,#bili-language-list {display:flex;align-items:center;flex-wrap:wrap;gap:4px 14px}
+@media (max-width:360px) {
+    .batch-track-controls:lang(en) {column-gap:6px}
+    .batch-track-controls:lang(en) .policy-flag {gap:4px}
+}
+#bili-tracks .policy-flag {min-height:28px;cursor:pointer;overflow-wrap:anywhere}
+#bili-tracks input {margin:0;width:16px;height:16px;flex:none}
+.batch-track-controls button {margin-inline-start:auto;max-width:100%;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;padding-inline:4px}
+#bili-choose-languages::after {content:"";display:inline-block;margin:0 3px 3px 7px;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:rotate(45deg);width:6px;height:6px}
+#bili-choose-languages[aria-expanded=true]::after {transform:rotate(225deg);margin-bottom:0}
+#bili-language-options {display:grid;gap:4px;margin-top:5px;padding:8px;border:1px solid var(--line);border-radius:var(--radius-control);background:var(--card)}
+#bili-language-status,#bili-language-required {font-size:var(--type-control);color:var(--muted);overflow-wrap:anywhere}
+@media (min-height:540px) {
+    .work-policy:has(#bili-policy:not([hidden])) {max-height:49dvh;grid-template-rows:auto minmax(0,1fr) auto}
+    #bili-policy {overflow:auto;scrollbar-width:thin}
+}
 #bili-start {display:flex; gap:8px; align-items:center; justify-content:center; width:100%; min-height:36px; font-size:var(--type-body); font-weight:650}
 :is(#folder-fallback,#batch-confirm) {border:1px solid var(--line); border-radius:var(--radius-panel); padding:20px; background:var(--card); color:inherit; max-width:min(28rem,92vw); box-shadow:var(--shadow)}
 dialog::backdrop {background:rgb(15 18 29 / .45)}

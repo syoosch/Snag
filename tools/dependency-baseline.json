@@ -29,8 +29,15 @@
     "js/bili-catalog.js": [
       "hdslb.com"
     ],
+    "js/bili-danmaku.js": [
+      "api.bilibili.com",
+      "www.bilibili.com"
+    ],
     "js/bili-playback.js": [
       "api.bilibili.com"
+    ],
+    "js/bili-subtitles.js": [
+      "www.bilibili.com"
     ],
     "js/image-sources.js": [
       "abs.twimg.com",

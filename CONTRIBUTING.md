@@ -51,6 +51,7 @@ python tools/package.py
 | 图片标题和保存名 | `node tests/image-names.js`。核对响应头和网址、说明文字回退、高清原图、命名模板，以及浏览器目录和自选目录中实际保存的文件。 |
 | 文件分类与批量保存 | `node tests/page-attachments.js`。核对页面附件和后台文件能在同一分类查看、初次进入时的预选范围，以及单项和批量保存的实际目录、文件内容与错误响应。 |
 | B 站连播、稍后再看、收藏夹、合集和番剧 | `node tests/bili-autoplay.js`、`node tests/bili-lists.js`、`node tests/bili-episodes.js` |
+| B 站字幕与弹幕 | `node --test tests/bili-danmaku.js tests/bili-subtitles.js tests/danmaku-ass.js` 检查分段、字幕解析与排版。`node tests/bili-tracks-panel.js` 检查入口、键盘、尺寸和换集。`node tests/danmaku-download.js` 验证普通下载、独立文件、多轨 MKV 和选集成品。 |
 | 保存位置、B 站选集工作台与离屏批次 | `node tests/save-folders.js`、`node tests/bili-batch-catalog.js`、`node tests/bili-batch-engine.js` |
 | YouTube 分段 | `node tests/youtube-segments.js` |
 | 点播片段截取 | `node tests/clip-panel.js` 检查侧栏入口、时间输入和键盘操作。`node tests/clip-streams.js`、`node tests/clip-index.js` 核对 HLS、DASH 和索引下载的实际请求与成品。`node tests/clip-media.js` 核对回退裁切、音画同步和输出模式。`node tests/clip-jobs.js` 验证任务隔离、重试、目录和历史。 |

@@ -107,8 +107,30 @@ test('截取片段菜单、区间校验及网页取时',async t=>{
     const videoRow='clipRow("/main.mp4").node';
     await check(p,'!!clipRow("/main.mp4")');
     await p.eval('(()=>{const row=clipRow("/main.mp4"),track=row.group.tracks.find(t=>t.record.url.endsWith("/alt.mp4"));choices.set(row.group.key,track.key);updateRow(row,row.group)})()');
-    await openMenu('/main.mp4'); await p.eval(videoRow+'.querySelector(".open-clip").click()');
+    await openMenu('/main.mp4');
+    const menu=videoRow+'.querySelector(".download-modes .menu")';
+    await p.eval(menu+'.scrollIntoView({block:"center"})');
+    await check(p,'!'+menu+'.getAnimations().length');
+    const points=await call(p,()=>Array.from(clipRow('/main.mp4').node.querySelectorAll('.download-modes .menu button'),button=>{
+        const {x,y,width,height}=button.getBoundingClientRect();
+        return {x:x+width/2,y:y+height/2};
+    }));
+    assert.equal(points.length,3);
+    let first;
+    for (const [i,point] of points.entries()) {
+        await p.send('Input.dispatchMouseEvent',{type:'mouseMoved',...point});
+        await check(p,menu+'.children['+i+'].matches(":hover") && !'+menu+'.getAnimations({subtree:true}).length');
+        const style=await call(p,()=>{
+            const {borderRadius,backgroundColor,width,height}=getComputedStyle(clipRow('/main.mp4').node.querySelector('.download-modes button:hover'));
+            return {borderRadius,backgroundColor,width,height};
+        });
+        assert.ok(parseFloat(style.borderRadius)>0);
+        if (first) assert.deepEqual(style,first);
+        else first=style;
+    }
+    await p.click(points[2].x,points[2].y);
     assert.ok(await p.eval('$id("clip-dialog").open && !$id("clip-mode-label").hidden && !!$id("clip-precision").textContent && !!$id("clip-traffic").textContent'));
+    t.check('三个下载选项悬停时的圆角、背景和尺寸一致，点击截取片段可打开对话框',true);
     await input(p,'clip-end','0.1'); await input(p,'clip-mode','video','change');
     for (const width of [280,320,460]) {
         await p.send('Emulation.setDeviceMetricsOverride',{width,height:600,deviceScaleFactor:1,mobile:false});

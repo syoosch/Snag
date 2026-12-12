@@ -2,6 +2,7 @@
 
 const assert = require('node:assert/strict');
 const {launch,fixture,intercept,test,until} = require('./lib/harness');
+const {call,click,json} = require('./lib/bili-batch');
 
 const frieren = {id:779776,season:46089,cid:1339446381,title:'葬送的芙莉莲',index:'2',subtitle:'也不一定要是魔法…'};
 const elaina = {id:341208,season:34412,cid:281989571,title:'魔女之旅',index:'1',subtitle:'见习魔女伊蕾娜'};
@@ -35,7 +36,7 @@ function markup(ep,withVersions,video) {
 }
 
 test('番剧分集页、整季页与切集',async t => {
-    const browser = await launch(); t.defer(browser.close);
+    const browser = await launch({offline:true}); t.defer(browser.close);
     const page = await browser.open('about:blank');
     const v = fixture('video.mp4'), a = fixture('preview-audio.m4s');
     const pixel = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aS1cAAAAASUVORK5CYII=','base64');
@@ -82,6 +83,16 @@ test('番剧分集页、整季页与切集',async t => {
     assert.ok(await until(()=>page.eval('!!document.querySelector("[data-snag-outline]")')));
     assert.equal(await panel.eval('currentVideo.poster'),cover(frieren));
     t.check('分集页把已抓到的音画、封面和原位关联到正确集数，只显示实际可用版本',true);
+    const episodeAid = (...args)=>call(panel,(active,legacy,entry)=>{
+        const item = {cid:17,epId:198,seasonId:666,index:'2'};
+        return SnagBili.episodeInfo({episodeId:'198'},{active,entries:[item,legacy]},
+            {season_id:666,episodes:entry ? [entry] : []})?.aid;
+    },...args);
+    assert.equal(await episodeAid({cid:17,epId:198,seasonId:666,aid:4321}),4321);
+    assert.equal(await episodeAid({}, {cid:'17',epId:'198',aid:4567}),4567);
+    assert.equal(await episodeAid({}, null, {cid:17,id:198,aid:7890}),7890);
+    assert.equal(await episodeAid({cid:18,epId:198,aid:111},{cid:17,epId:199,aid:222},{cid:18,id:198,aid:333}),undefined);
+    t.check('保留同集播放器、旧版元数据或目录里的稿件号，不从其他 CID 或集数借用',true);
     await page.eval('(()=>{const v=window.__PLAYURL_HYDRATE_DATA__.result.video_info;v.timelength=document.querySelector("video").duration*1000;v.durl=[{length:500}];'+
         'window.player={getManifest:()=>('+JSON.stringify({cid:frieren.cid,episodeId:frieren.id,seasonId:frieren.season})+'),getQuality:()=>({realQ:80}),'+
         'getSupportedQualityList:()=>[80,64],requestQuality:()=>{},getMediaInfo:()=>({playUrl:'+JSON.stringify(media(frieren,30080))+ '})}})()');
@@ -118,9 +129,21 @@ test('番剧分集页、整季页与切集',async t => {
     await browser.sw.eval('chrome.offscreen.createDocument({url:"media-host.html",reasons:["BLOBS"],justification:"Test media fixtures"})');
     const target = await until(async ()=>(await browser.targets()).find(target=>target.url===browser.url('media-host.html')));
     const host = await browser.attach(target.targetId);
-    const fetched = new Set();
-    let saved;
-    await intercept(host,['https://cdn.bilivideo.com/*'],url => {
+    const fetched = new Set(), subtitleCalls = [];
+    const episode = {ep_id:elaina.id,cid:elaina.cid,aid:4321};
+    let saved, listed = episode, player = episode;
+    await intercept(host,['https://cdn.bilivideo.com/*','https://api.bilibili.com/*'],url => {
+        if (url.hostname === 'api.bilibili.com') {
+            subtitleCalls.push(url);
+            if (url.pathname === '/pgc/view/web/season') return json({code:0,result:{
+                episodes:[{id:next.id,cid:next.cid,aid:888}],section:[{episodes:[listed]}]}});
+            if (url.pathname === '/x/web-interface/nav') return json({code:0,data:{wbi_img:{
+                img_url:'https://local.test/0123456789abcdef0123456789abcdef.png',
+                sub_url:'https://local.test/fedcba9876543210fedcba9876543210.png'}}});
+            if (url.pathname === '/x/player/wbi/v2') return json({code:0,data:{...player,subtitle:{subtitles:[
+                {id_str:'71',lan:'zh-CN',lan_doc:'中文',subtitle_url:'//i0.hdslb.com/bfs/subtitle/sample.json'}]}}});
+            return json({code:-404});
+        }
         fetched.add(url.href);
         if (url.href===media(elaina,30064)) return ['video/mp4',v];
         if (url.href===media(elaina,30280)) return ['audio/mp4',a];
@@ -133,6 +156,32 @@ test('番剧分集页、整季页与切集',async t => {
     assert.ok(saved && saved.toString('ascii',4,8)==='ftyp' && saved.includes(Buffer.from('soun')) && saved.includes(Buffer.from('vide')),'saved MP4 with video and audio');
     assert.deepEqual([...fetched].sort(),[media(elaina,30064),media(elaina,30280)].sort());
     await wait(sizeLabel+'===i18n.sideCardSize && '+size+'===bytes('+saved.length+')','actual size of the saved episode MP4');
+    assert.ok(await panel.eval('!currentVideo.aid'));
+    await panel.eval('document.querySelector("#cards .track-options").click()');
+    assert.deepEqual(subtitleCalls,[]);
+    await click(panel,'tracks-subtitles');
+    await wait('$id("tracks-languages").querySelector("input")?.value==="71"','episode subtitles without initial aid');
+    await click(panel,'tracks-cancel');
+    assert.deepEqual(subtitleCalls.map(url=>url.pathname),['/pgc/view/web/season','/x/web-interface/nav','/x/player/wbi/v2']);
+    assert.equal(subtitleCalls[0].search,'?ep_id='+elaina.id);
+    for (const [key,value] of Object.entries(episode)) assert.equal(subtitleCalls[2].searchParams.get(key),String(value));
+    const lookup = aid=>call(host,(cid,epId,aid)=>BiliSubtitles.list({cid,epId,aid}).catch(e=>e.message),elaina.cid,elaina.id,aid);
+    subtitleCalls.length = 0;
+    assert.equal((await lookup(episode.aid))[0].id,'71');
+    assert.deepEqual(subtitleCalls.map(url=>url.pathname),['/x/player/wbi/v2']);
+    for (const mismatch of [{cid:next.cid},{ep_id:next.id},{aid:null},{is_drm:1},{is_preview:true}]) {
+        listed = {...episode,...mismatch};
+        subtitleCalls.length = 0;
+        assert.equal(await lookup(),'mediaSubtitleUnavailable');
+        assert.deepEqual(subtitleCalls.map(url=>url.pathname),['/pgc/view/web/season']);
+    }
+    listed = episode;
+    player = {...episode,aid:789};
+    assert.equal(await lookup(),'mediaSubtitleUnavailable');
+    listed = player = {id:elaina.id,cid:elaina.cid,bvid:'BV34Episode'};
+    assert.equal((await lookup())[0].id,'71');
+    assert.equal(subtitleCalls.at(-1).searchParams.get('bvid'),listed.bvid);
+    t.check('番剧缺稿件号时只在勾选字幕后补查，拒绝错集、试看、受保护或所属稿件不匹配的字幕',true);
     await choose('.quality-tier','qn:16');
     await wait('!document.querySelector("#cards .quality-tier").disabled && !document.querySelector("#cards .tier-note").hidden','reported native rejection');
     assert.equal(await panel.eval('document.querySelector("#cards .quality-tier").value'),'qn:64');

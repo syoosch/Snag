@@ -152,7 +152,7 @@ const MediaHost = (() => {
         }
         if (page === toolUrl && m.op === 'warm') { await ensureHost(); return; }
         if (page !== panelUrl) throw new Error('mediaUnavailable');
-        if (!['start','list','historySnapshot','cancel','retry','retryFolder','clear','catalog','batchStart','batchControl','imagePreview',
+        if (!['start','list','historySnapshot','cancel','retry','retryFolder','clear','catalog','subtitles','batchStart','batchControl','imagePreview',
             'imageBatchStart','imageBatchFolder','imageBatchRetry','imageBatchCancel','attachmentBatchStart'].includes(m.op)) throw new Error('mediaUnavailable');
         if (m.op === 'imageBatchStart' || m.op === 'attachmentBatchStart') {
             const {tabId} = m.request;
@@ -169,7 +169,10 @@ const MediaHost = (() => {
         if (['list','historySnapshot'].includes(m.op) && !await hasHost() && !creating) return m.op === 'list' ? [] : null;
         await ensureHost();
         const command = {op:m.op,id:m.id};
-        if (['start','retry','catalog','batchStart','imagePreview','imageBatchStart','attachmentBatchStart'].includes(m.op)) command.request = m.request;
+        if (['start','retry','catalog','subtitles','batchStart','imagePreview','imageBatchStart','attachmentBatchStart'].includes(m.op)) command.request = m.request;
+        // Offscreen documents have chrome.runtime but no chrome.i18n.
+        if (command.request?.mode === 'mkv' || command.request?.policy?.mode === 'mkv')
+            command.request.danmakuTitle = chrome.i18n.getMessage('mediaDanmakuTrack');
         if (['retry','imageBatchRetry'].includes(m.op) && m.browserFallback === true) command.browserFallback = true;
         if (m.op === 'imageBatchFolder' || m.op === 'imageBatchRetry') command.keys = m.keys;
         if (m.op === 'batchControl') Object.assign(command,{action:m.action,key:m.key});

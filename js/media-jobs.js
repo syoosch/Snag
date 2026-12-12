@@ -5,7 +5,9 @@ const jobs = new Map(), garbage = new Map(), saves = new Map();
 const MAX_ACTIVE_JOBS = 2;
 const waitingJobs = new Set();
 const acceptedImageBatches = new Set();
-const retryable = new Set(['mediaSourceFailed','mediaSaveFailed','mediaFolderAccess','mediaBadFile','mediaSegmentIncomplete','mediaSegmentUnavailable','mediaSegmentQuality','mediaAttachmentUnexpected']);
+const retryable = new Set(['mediaSourceFailed','mediaSaveFailed','mediaFolderAccess','mediaBadFile','mediaSegmentIncomplete','mediaSegmentUnavailable','mediaSegmentQuality','mediaAttachmentUnexpected',
+    'mediaDanmakuFailed','mediaDanmakuLimited','mediaDanmakuUnavailable','mediaDanmakuMux',
+    'mediaSubtitleFailed','mediaSubtitleLimited','mediaSubtitleUnavailable','mediaSubtitleLogin']);
 const jobName = /^job-[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/;
 let root, recentTimer;
 const hostInstance = crypto.randomUUID();
@@ -83,7 +85,7 @@ function view(job) {
         sourceUrl:job.sourceUrl,sourceIncognito:job.sourceIncognito,replacesFileId:job.replacesFileId,filename:job.filename,destination:job.savedDestination,
         totalParts:job.totalParts,completedParts:job.partCounts?.reduce((sum,n) => sum+n,0),canRetry:state === 'failed' && !!job.request,
         imageBatch:job.imageBatch,batchTitle:job.batchTitle,retryStored:job.retryStored,attachment:job.attachment,
-        clip:job.clip,clipStrategy:job.clipStrategy,
+        clip:job.clip,clipStrategy:job.clipStrategy,danmakuProgress:job.danmakuProgress,trackOptions:job.trackOptions,
         bytes:job.counts.reduce((a,b) => a+b,0)};
 }
 function jobViews() {
@@ -157,7 +159,8 @@ async function fetchPart(file,part,signal) {
         try {
             if (Object.keys(special).length) rule = await bridge('headers',{url,headers:special});
             signal.throwIfAborted();
-            const response = await fetch(url,{headers,credentials:'include',cache:'no-store',signal}).catch(transportError);
+            const response = await fetch(url,{headers,credentials:'include',cache:'no-store',signal,
+                ...(file.subtitle && {redirect:'error',credentials:'omit'})}).catch(transportError);
             if (!response.ok) {
                 await response.body?.cancel().catch(() => {});
                 throw sourceError(undefined,response.status,response.headers.get('Retry-After'));
@@ -216,7 +219,7 @@ async function checkSpace(job) {
     const remaining = job.sizes.reduce((n,size,i) => n + (job.plan.tracks[i].local ? 0 : Math.max(0,size-(job.counts[i] || 0))),0);
     // Audio extraction can read a sparse local file with a tiny audio payload. Its logical size is not an output estimate.
     const fullPlaylist = job.mode === 'full' && job.plan.tracks[0].playlist;
-    const output = !job.plan.copy && (job.plan.tracks.length > 1 || fullPlaylist) ? job.total : 0;
+    const output = !job.plan.copy && (job.plan.tracks.length > 1 || fullPlaylist || job.mode === 'mkv') ? job.total : 0;
     if (remaining + output > quota - usage) throw new Error('mediaSpace');
 }
 async function appendPart(job,index,track,part,out,signal,activity) {
@@ -706,15 +709,15 @@ async function youtubeManifest(request,signal) {
         }
     }
 }
-function outputName(name,ext,clip) {
+function outputName(name,ext,clip,language) {
     const suffix = /^[a-z0-9]{1,8}$/i.test(ext || '') ? ext : 'mp4';
     const input = String(name || 'media');
     const lastExtension = /\.([a-z0-9]{1,8})$/i.exec(input)?.[1];
     const replaceExtension = lastExtension && (lastExtension.toLowerCase() === suffix.toLowerCase() ||
         /^(mp4|m4[avs]|webm|mov|mkv|mp3|flac|aac|wav|ogg|ts|m3u8|mpd|jpe?g|webp|avif|png|gif|svg|ico|bmp|tiff?|jxl|heic)$/i.test(lastExtension));
-    const marker = clip ? ' '+MediaClip.marker(clip) : '';
+    const marker = clip ? ' '+MediaClip.marker(clip) : language ? '.'+language : '';
     let stem = (replaceExtension ? input.slice(0,-lastExtension.length-1) : input)
-        .replace(/[<>:"/\\|?*\u0000-\u001f]/g,'_').trim().slice(0,clip ? 148-suffix.length-marker.length : 145).replace(/[\s.]+$/,'') || 'media';
+        .replace(/[<>:"/\\|?*\u0000-\u001f]/g,'_').trim().slice(0,marker ? 148-suffix.length-marker.length : 145).replace(/[\s.]+$/,'') || 'media';
     if (/^(?:con|prn|aux|nul|com\d|lpt\d)(?:\.|$)/i.test(stem)) stem = '_' + stem;
     return stem + marker + '.' + suffix;
 }
@@ -776,8 +779,48 @@ async function save(job,file,name,signal) {
         } finally { signal.removeEventListener('abort',cancelled); }
     } finally { saves.delete(id); URL.revokeObjectURL(url); }
 }
+async function readDanmaku(job,signal) {
+    job.danmakuProgress = '0';
+    notify(true);
+    try {
+        const rows = await BiliDanmaku.read(job.request.danmaku,signal,(n,total) => {
+            job.danmakuProgress = n+'/'+total;
+            notify();
+        });
+        if (!rows.some(DanmakuASS.displayable)) throw new Error('mediaDanmakuEmpty');
+        return rows;
+    } finally {
+        delete job.danmakuProgress;
+        notify();
+    }
+}
 async function prepareOutput(job,signal,tryManifest) {
     const req = job.request;
+    // Check for comments before starting a large media transfer. A standalone
+    // subtitle has no media plan and never opens a media URL or starts FFmpeg.
+    let comments, subtitles;
+    function omitEmptyDanmaku(error) {
+        if (!job.batch || !job.allowEmptyDanmaku || error.message !== 'mediaDanmakuEmpty') throw error;
+        comments = undefined;
+        job.notice = job.notice ? 'batchMissingTracks' : 'batchNoDanmaku';
+        if (!subtitles?.length) req.mode = 'full';
+    }
+    if (req.subtitles) {
+        subtitles = await BiliSubtitles.read(req.subtitles,signal,req.mode === 'mkv');
+        if (req.mode === 'srt') {
+            const {lang,title,text} = subtitles[0];
+            job.title = req.title+' · '+title;
+            return {output:new Blob([text],{type:'application/octet-stream'}),ext:'srt',language:lang};
+        }
+    }
+    if (req.danmaku) {
+        comments = await readDanmaku(job,signal).catch(omitEmptyDanmaku);
+        if (req.mode === 'ass') {
+            const {text,count} = DanmakuASS.render(comments,req.danmaku);
+            if (!count) throw new Error('mediaDanmakuEmpty');
+            return {output:new Blob([text],{type:'application/octet-stream'}),ext:'ass'};
+        }
+    }
     const request = req.clip ? {...req,forceFullClip:job.forceFullClip,clipPreroll:job.clipPreroll,clipFromStart:job.clipFromStart} : req;
     job.directory ||= await root.getDirectoryHandle(job.id,{create:true});
     const inline = req.files[0];
@@ -823,11 +866,15 @@ async function prepareOutput(job,signal,tryManifest) {
     if (!job.plan.copy || req.clip) {
         job.state = 'processing'; notify(true);
         output = await job.directory.getFileHandle('output',{create:true});
-        ({ext,codec} = await navigator.locks.request('snag-local-codec',{signal},() =>
+        const encode = () => navigator.locks.request('snag-local-codec',{signal},() =>
             runCodec({inputs:job.ready,output,mode:req.mode,paired:tracks.length > 1,audioOnly:tracks.every(t=>t.kind==='audio'),
+                comments,subtitles,danmaku:req.danmaku && {...req.danmaku,title:req.danmakuTitle || 'Bilibili Danmaku'},
                 clip:job.plan.clip && {...job.plan.clip,playerClock:req.clipPlayerClock || !!req.youtube,
                     duration:job.plan.clip.duration || req.duration || req.youtube?.duration},
-                expected:req.youtube || (req.clip && req.clipQuality)},signal)));
+                expected:req.youtube || (req.clip && req.clipQuality)},signal));
+        // The worker alone knows if all comments fall past the last frame.
+        // Reuse the downloaded tracks when a batch can keep its other subtitles.
+        ({ext,codec} = await encode().catch(error => { omitEmptyDanmaku(error); return encode(); }));
     }
     return {output,ext,codec};
 }
@@ -862,7 +909,7 @@ async function processJob(job) {
         const outputFile = result.output instanceof Blob ? result.output : await result.output.getFile();
         const track = job.plan?.tracks[0];
         const name = job.attachment ? attachmentName(req.title,track) :
-            track.imageNaming?.resolvedName ? req.title : outputName(req.title,result.ext,req.clip);
+            track?.imageNaming?.resolvedName ? req.title : outputName(req.title,result.ext,req.clip,result.language);
         await save(job,outputFile,name,signal);
         job.result = {size:outputFile.size,ext:result.ext,codec:result.codec};
         if (job.plan?.tracks?.[0]?.imageResult) job.result.image=job.plan.tracks[0].imageResult;
@@ -902,7 +949,20 @@ async function processJob(job) {
     }
 }
 function validateRequest(req) {
-    if (!['full','audio','video'].includes(req?.mode) || !Array.isArray(req.files) || req.files.length > 2) throw new Error('mediaBadFile');
+    if (!['full','audio','video','ass','mkv','srt'].includes(req?.mode) || !Array.isArray(req.files) || req.files.length > 2) throw new Error('mediaBadFile');
+    if (['mkv','ass','srt'].includes(req.mode)) {
+        const cid = req.danmaku?.cid || req.subtitles?.cid;
+        if (!/^[1-9]\d{0,18}$/.test(cid) || req.clip || req.youtube || req.imageBatch ||
+            req.danmaku && (req.mode === 'srt' || req.danmaku.cid !== cid) ||
+            req.subtitles && (req.mode === 'ass' || req.subtitles.cid !== cid || !Array.isArray(req.subtitles.ids) ||
+                !req.subtitles.ids.length || req.subtitles.ids.length > (req.mode === 'srt' ? 1 : 32)) ||
+            req.files.some(f=>!['video','audio'].includes(f?.kind) || f.playlist || f.local || f.recording)) throw new Error('mediaBadFile');
+        if (req.mode !== 'mkv') {
+            if (req.files.length) throw new Error('mediaBadFile');
+            return;
+        }
+        if (!req.files.some(f=>f.kind === 'video')) throw new Error('mediaBadFile');
+    } else if (req.danmaku || req.subtitles) throw new Error('mediaBadFile');
     if (req.clip != null && (!MediaClip.valid(req.clip,req.duration || req.youtube?.duration) || req.imageBatch ||
         req.files.some(f => !['video','audio'].includes(f?.kind)))) throw new Error('mediaClipInvalid');
     if (req.youtube) {
@@ -942,14 +1002,21 @@ function enqueue(job) {
 function sameClip(a,b) {
     return a?.start === b?.start && a?.end === b?.end;
 }
+function sameExtras(a,b) {
+    return a?.danmaku?.cid === b.danmaku?.cid && a?.subtitles?.cid === b.subtitles?.cid &&
+        JSON.stringify(a?.subtitles?.ids) === JSON.stringify(b.subtitles?.ids);
+}
 function activeCopy(request) {
     return [...jobs.values()].find(j => j.tabId === request.tabId && j.key === request.key && j.mode === request.mode && j.request?.imageBatch === request.imageBatch &&
-        sameClip(j.clip,request.clip) && (j.task || j.state === 'queued'));
+        sameExtras(j.request,request) && sameClip(j.clip,request.clip) && (j.task || j.state === 'queued'));
 }
 function newJob(req,id = 'job-' + crypto.randomUUID()) {
     const {key,title,tabId,windowId,mode,sourceUrl,sourceIncognito,imageBatch,batchTitle,replacesFileId} = req;
     const savedDestination = {folder:req.destination?.handle?.name || '',path:req.destination?.path || ''};
     const job = {id,key,title,tabId,windowId,mode,sourceUrl,sourceIncognito,imageBatch,batchTitle,replacesFileId,savedDestination,request:req,ready:[],counts:[]};
+    // Keep only the part and track IDs for the sidebar, never subtitle URLs.
+    if (mode === 'mkv') job.trackOptions = {cid:req.danmaku?.cid || req.subtitles.cid,comments:!!req.danmaku,
+        tracks:(req.subtitles?.ids || []).map(id=>({id}))};
     if (req.clip) {
         job.clip = req.clip;
         job.title = [title,MediaClip.marker(req.clip)].filter(Boolean).join(' ');
@@ -1122,6 +1189,11 @@ async function command(m) {
     if (m.op === 'historySnapshot') return historySnapshot();
     if (m.op === 'releaseHistory') return releaseHistory(m.records);
     if (m.op === 'catalog') return BiliAPI.catalog(m.request);
+    if (m.op === 'subtitles') {
+        const signal = AbortSignal.timeout(20000);
+        const source = m.request?.batchItem ? await BiliAPI.subtitleSource(m.request.batchItem,signal) : m.request;
+        return BiliSubtitles.list(source,signal);
+    }
     if (m.op === 'imagePreview') return sendImagePreview(m.request);
     if (m.op === 'attachmentBatchStart') return startAttachmentBatch(m.request);
     if (m.op === 'imageBatchStart') return withImageBatch(m.request.imageBatch,() => startImageBatch(m.request));
@@ -1146,13 +1218,18 @@ async function command(m) {
         const req = m.request;
         if (req != null) {
             validateRequest(req);
-            if (req.key !== job.key || req.mode !== job.mode || req.tabId !== job.tabId || !sameClip(req.clip,job.clip)) throw new Error('mediaBadFile');
+            if (req.key !== job.key || req.mode !== job.mode || req.tabId !== job.tabId || !sameClip(req.clip,job.clip) ||
+                !sameExtras(job.request,req)) throw new Error('mediaBadFile');
         }
         const destination = req && await SnagFolders.resolve(req.destination);
         if (jobs.get(m.id) !== job || job.releasing || job.state !== 'failed' || job.expires <= Date.now()) return;
         const duplicate = activeCopy(job.request);
         if (duplicate) return view(duplicate);
-        if (req && !job.ready.some(Boolean)) {
+        // Direct Bilibili inputs can refresh expired URLs while keeping a completed
+        // stream at the same index. The part, video key and chosen tracks match above.
+        const refreshPair = req?.mode === 'mkv' && req.files.length === job.request.files.length &&
+            req.files.every((file,i)=>file.kind === job.request.files[i].kind);
+        if (req && (!job.ready.some(Boolean) || refreshPair)) {
             job.request = {...req,destination};
             job.plan = null; job.sizes = []; job.total = 0;
         } else if (req) Object.assign(job.request,{destination,saveAs:req.saveAs});

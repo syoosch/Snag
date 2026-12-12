@@ -31,7 +31,7 @@
         }
     }
     function transferred(job) {
-        if (job.clip && activeJob(job)) return progressLabel(job);
+        if ((job.clip || job.danmakuProgress) && activeJob(job)) return progressLabel(job);
         if (job.state === 'paused') return [i18n.batchPaused,bytes(job.bytes)].filter(Boolean).join(' · ');
         if (job.state === 'downloading' && job.totalParts)
             return [progressLabel(job),bytes(job.bytes)].filter(Boolean).join(' · ');
@@ -265,7 +265,7 @@
         const actions = actionsFor(job,row);
         const canOpen = actions.some(a => a.id === 'open-file');
         // Available files already say “Open file”. Reserve the secondary line for meaningful detail.
-        const details = [!canOpen && rowStatus(target),row?.quality && BiliWorkbench.qualityLabel(row.quality),
+        const details = [!canOpen && rowStatus(target),row?.notice && i18n[row.notice],row?.quality && BiliWorkbench.qualityLabel(row.quality),
             row?.codec,row?.audioCodec !== row?.codec && row?.audioCodec,row?.code].filter(Boolean);
         const status = card.querySelector('.download-status');
         text(status,details.join(' · '));

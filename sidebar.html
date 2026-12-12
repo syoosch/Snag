@@ -34,6 +34,7 @@
   <script defer src="js/bili-catalog.js"></script>
   <script defer src="js/sidebar-preview.js"></script>
   <script defer src="js/media-panel.js"></script>
+  <script defer src="js/sidebar-tracks.js"></script>
   <script defer src="js/sidebar-clip.js"></script>
   <script defer src="js/sidebar-quality.js"></script>
   <script defer src="js/sidebar-metadata.js"></script>
@@ -155,6 +156,24 @@
       </div>
       <div id="bili-policy" hidden>
         <label><span data-i18n="batchMode"></span><select id="bili-mode"></select></label>
+        <div id="bili-tracks" role="group" aria-labelledby="bili-tracks-title">
+          <span id="bili-tracks-title" class="sr-only" data-i18n="biliTrackOptions"></span>
+          <div class="batch-track-controls">
+            <label class="policy-flag"><input id="bili-comments" type="checkbox"><span data-i18n="biliTrackComments"></span></label>
+            <label class="policy-flag"><input id="bili-subtitles" type="checkbox" aria-controls="bili-choose-languages"><span data-i18n="biliTrackSubtitles"></span></label>
+            <button type="button" id="bili-choose-languages" class="text-btn" aria-expanded="false" aria-controls="bili-language-options" hidden></button>
+          </div>
+          <div id="bili-language-options" hidden>
+            <label><span data-i18n="batchLanguageSample"></span><select id="bili-language-sample"></select></label>
+            <div class="batch-track-controls">
+              <label class="policy-flag"><input id="bili-languages-all" type="checkbox" aria-controls="bili-language-list"><span data-i18n="batchEveryLanguage"></span></label>
+              <button type="button" class="text-btn" id="bili-language-refresh" data-i18n="biliTrackRefresh"></button>
+            </div>
+            <div id="bili-language-list"></div>
+            <p id="bili-language-status" role="status" hidden></p>
+          </div>
+          <p id="bili-language-required" role="status" data-i18n="biliTrackChoose" hidden></p>
+        </div>
         <label><span data-i18n="batchQuality"></span><select id="bili-quality"></select></label>
         <label><span data-i18n="batchCodec"></span><select id="bili-codec"></select></label>
         <label><span data-i18n="batchAudio"></span><select id="bili-audio"></select></label>
@@ -190,6 +209,24 @@
     <form method="dialog"><button value="cancel" autofocus data-i18n="mediaCancel"></button><button value="delete" data-i18n="downloadPanelConfirmDelete"></button></form>
   </dialog>
   <dialog id="folder-fallback"><p data-i18n="folderDenied"></p><form method="dialog"><button value="cancel" data-i18n="sideBack"></button><button class="primary" value="browser" data-i18n="folderContinue"></button></form></dialog>
+  <dialog id="tracks-dialog" aria-labelledby="tracks-heading">
+    <form id="tracks-form">
+      <h2 id="tracks-heading" data-i18n="biliTrackOptions"></h2>
+      <p id="tracks-title"></p>
+      <div class="tracks-choice">
+        <label><input type="checkbox" id="tracks-comments" autofocus><span data-i18n="biliTrackComments"></span></label>
+        <button type="button" id="tracks-ass" class="text-btn track-save" data-i18n-title="mediaDanmakuOnlyTip"><svg class="ui-icon" aria-hidden="true"><use href="img/interface.svg#download"></use></svg>ASS</button>
+      </div>
+      <div class="tracks-choice">
+        <label><input type="checkbox" id="tracks-subtitles" aria-controls="tracks-languages"><span data-i18n="biliTrackSubtitles"></span></label>
+        <label class="tracks-select-all" hidden><input type="checkbox" id="tracks-all" aria-controls="tracks-languages"><span data-i18n="selectAll"></span></label>
+        <button type="button" id="tracks-refresh" class="text-btn" data-i18n="biliTrackRefresh" hidden></button>
+      </div>
+      <p id="tracks-notice" role="status" hidden></p>
+      <div id="tracks-languages" hidden></div>
+      <div class="clip-actions"><button type="button" id="tracks-cancel" data-i18n="mediaCancel"></button><button type="submit" id="tracks-apply" class="primary" data-i18n="biliTrackApply"></button></div>
+    </form>
+  </dialog>
   <dialog id="clip-dialog" aria-labelledby="clip-heading">
     <form id="clip-form" novalidate>
       <h2 id="clip-heading" data-i18n="mediaClipTitle"></h2>
@@ -275,6 +312,11 @@
         <p class="download-state" role="status"></p>
       </div>
     </article>
+  </template>
+  <template id="bili-tracks-button">
+    <button type="button" class="track-options" aria-haspopup="dialog" aria-controls="tracks-dialog">
+      <svg class="ui-icon" aria-hidden="true"><use href="img/interface.svg#subtitles"></use></svg><span></span>
+    </button>
   </template>
   <template id="job-shortcut">
     <button class="text-btn job-shortcut" type="button"><svg class="ui-icon" aria-hidden="true"><use></use></svg><span class="sr-only"></span></button>

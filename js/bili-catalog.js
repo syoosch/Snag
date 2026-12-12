@@ -38,7 +38,9 @@ globalThis.BiliCatalog = (() => {
     // Executed in the site's main world. Copy catalogue metadata only, never the entire page state.
     function snapshot(route,summary) {
         const state = window.__INITIAL_STATE__ || {};
-        const pages = list => (Array.isArray(list) ? list : []).map(p => ({cid:p.cid,page:p.page,part:p.part,duration:p.duration,first_frame:p.first_frame || p.pic || p.cover}));
+        const size = d => d && {width:Number(d.width),height:Number(d.height)};
+        const pages = list => (Array.isArray(list) ? list : []).map(p => ({cid:p.cid,page:p.page,part:p.part,duration:p.duration,
+            dimension:size(p.dimension),first_frame:p.first_frame || p.pic || p.cover}));
         if (route.kind === 'video') {
             const v = state.videoData;
             if (!v || v.bvid !== route.id && 'av'+v.aid !== route.id.toLowerCase()) return;
@@ -48,7 +50,7 @@ globalThis.BiliCatalog = (() => {
             return {bvid:v.bvid,aid:v.aid,cid:v.cid,title:v.title,pic:v.pic || v.cover,pages:pages(v.pages),videos:v.videos,ugc_season:s && {
                 id:s.id,title:s.title,sections:(s.sections || []).map(g => ({id:g.id,title:g.title,episodes:(g.episodes || []).map(e => ({
                     bvid:e.bvid || e.arc?.bvid,aid:e.aid || e.arc?.aid,cid:e.cid || e.page?.cid,title:e.title || e.arc?.title,
-                    pic:e.pic || e.arc?.pic,cover:e.cover || e.arc?.cover,
+                    pic:e.pic || e.arc?.pic,cover:e.cover || e.arc?.cover,dimension:size(e.page?.dimension || e.arc?.dimension),
                     duration:e.arc?.duration || e.duration,videos:e.videos || e.arc?.videos || e.page_count || e.arc?.page_count,
                     page:e.page && {page:e.page.page,cid:e.page.cid,first_frame:e.page.first_frame},pages:pages(e.pages?.length ? e.pages : e.arc?.pages)}))}))}};
         }
@@ -67,7 +69,7 @@ globalThis.BiliCatalog = (() => {
         const title = media.season_title || media.title || document.querySelector('meta[property="og:title"]')?.content;
         if (summary) return {key:id ? 'pgc/'+id : route.key,title,count:episodes.length+sections.reduce((n,g)=>n+(g.episodes?.length || 0),0)};
         const clean = ep => ({id:ep.id || ep.ep_id,cid:ep.cid,bvid:ep.bvid,aid:ep.aid,title:ep.title || ep.index,cover:ep.cover || ep.pic,
-            long_title:ep.long_title || ep.longTitle || ep.index_title,duration:ep.duration,badge:ep.badge || ep.badge_info?.text,status:ep.status || ep.epStatus});
+            dimension:size(ep.dimension),long_title:ep.long_title || ep.longTitle || ep.index_title,duration:ep.duration,badge:ep.badge || ep.badge_info?.text,status:ep.status || ep.epStatus});
         return {season_id:id,title,episodes:episodes.map(clean),complete:!!sectionData,
             section:sections.map(s => ({id:s.id,title:s.title,episodes:(s.episodes || []).map(clean)}))};
     }
@@ -92,7 +94,7 @@ globalThis.BiliCatalog = (() => {
         const invalid = !bvid && !aid || item.state < 0 || !!(Number(item.attr) & 9) ||
             item.title === '已失效视频' || item.title === '已删除视频';
         return {key:(bvid || 'av'+aid)+'/p'+part,bvid,aid,cid:number(item.cid || item.page?.cid),part,
-            title:String(item.title || bvid || aid),duration:Number(item.duration) || 0,invalid,
+            title:String(item.title || bvid || aid),duration:Number(item.duration) || 0,dimension:item.dimension,invalid,
             cover:coverURL(item.pic,item.cover,item.page?.first_frame),
             parts:Number(item.videos || item.page_count || (typeof item.page === 'number' && item.page) || item.pages?.length) || 0};
     }
@@ -101,7 +103,7 @@ globalThis.BiliCatalog = (() => {
             const part = Number(p.page) || i+1;
             const partTitle = String(p.part || 'P'+part);
             return {...parent,key:(parent.bvid || 'av'+parent.aid)+'/p'+part,part,cid:number(p.cid),parts:pages.length,expanded:true,
-                parent:nested && pages.length > 1 ? parent : null,partTitle,
+                parent:nested && pages.length > 1 ? parent : null,partTitle,dimension:p.dimension || parent.dimension,
                 title:pages.length > 1 ? [parent.title,partTitle].join(' · ') : parent.title,duration:p.duration || parent.duration,
                 cover:coverURL(p.first_frame,p.pic,p.cover) || parent.cover};
         });
@@ -110,7 +112,7 @@ globalThis.BiliCatalog = (() => {
         const epId = number(ep.id || ep.ep_id);
         const label = /^\d+(?:\.\d+)?$/.test(ep.title) ? i18n('sideEpisode',String(ep.title)) : ep.title;
         return {key:'ep/'+epId,epId,cid:number(ep.cid),bvid:ep.bvid,aid:number(ep.aid),title:[label,ep.long_title].filter(Boolean).join(' · ') || epId,
-            duration:Math.round((Number(ep.duration) || 0)/1000),cover:coverURL(ep.cover,ep.pic),
+            duration:Math.round((Number(ep.duration) || 0)/1000),dimension:ep.dimension,cover:coverURL(ep.cover,ep.pic),
             vip:Number(ep.status) === 13 || /会员|付费|VIP/i.test(ep.badge || ''),invalid:!epId};
     }
     const request = (path,params,spacePage = false) => mediaCommand('catalog',{request:{path,params,spacePage}});

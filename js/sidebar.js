@@ -246,6 +246,7 @@ function listSelectionChanged(route,live,info) {
 }
 function clearVideoPart() {
     if (!currentVideo) return;
+    BiliTracks.reset();
     currentVideo = null;
     batchCaptured = null;
     videoSources = [];
@@ -330,7 +331,7 @@ function resolveVideo(retry = false) {
             const playing = SnagBili.playingTracks(playback?.urls,info.cid,playback?.qualityId);
             const picture = playing.find(file => file.kind === "video");
             const playingKey = SnagBili.representation(picture?.url)?.identity || picture?.url;
-            info = {...info,formats:menuMatches ? live.formats : [],canSwitch:!!playback?.canSwitch,playingKey,
+            info = {...info,batchRestricted:!!live?.batchRestricted,formats:menuMatches ? live.formats : [],canSwitch:!!playback?.canSwitch,playingKey,
                 playingQuality:playback?.qualityId || 0};
             videoSources = SnagBili.mergeTracks(videoSources,[...sources,...playing]);
             if (sources.length) {
@@ -615,6 +616,7 @@ async function tabOptions() {
     select.value = String(tabId);
 }
 async function refreshTab(id, nextUrl) {
+    BiliTracks.reset();
     ImageViewer.close(false);
     const epoch = ++generation;
     sourcePageUrl = "";
@@ -915,7 +917,7 @@ function updateRow(row, group) {
     }
     showFileMetadata(row,track,quality,duration,split,paired);
     const button = node.querySelector(".download");
-    const jobs = cardJobs(track);
+    const jobs = cardJobs(track,group);
     const video = group.kind === "video" && !group.rawSegment;
     let downloadLabel = i18n.download;
     if (video) downloadLabel = quality ? i18n("sideDownloadAt",quality) : i18n.mediaDownloadVideo;
@@ -925,18 +927,19 @@ function updateRow(row, group) {
     const modes = node.querySelector(".download-modes");
     const outcome = outcomes.get(track.key);
     const changing = !!tierRequests.get(group.key)?.pending;
-    button.disabled = changing || !!outcome?.pending || jobs.some(job => !job.clip && activeJob(job));
+    button.disabled = changing || !!outcome?.pending || jobs.some(job => (!separateJob(job) || job.mode === 'mkv') && activeJob(job));
     const canClip = ClipPanel.available(group,track);
     if (!canClip && group.kind==='audio') ClipPanel.inspect(row);
     modes.querySelector('.open-clip').hidden = !canClip;
     for (const entry of modes.querySelectorAll('[data-mode]')) entry.hidden = !video;
+    BiliTracks.update(row,changing);
     modes.hidden = (!video && !canClip) || changing;
     node.querySelector(".toggle-details").disabled = changing;
     if (row.outcome !== outcome || row.jobs?.length !== jobs.length || jobs.some((job,i) => job !== row.jobs[i])) {
         row.jobs = jobs;
         row.outcome = outcome;
         const status = node.querySelector(".download-state");
-        status.dataset.state = jobs.some(j => j.clip) ? '' : jobs[0]?.state || (outcome?.text === i18n.sideInterrupted ? 'failed' : '');
+        status.dataset.state = jobs.some(separateJob) ? '' : jobs[0]?.state || (outcome?.text === i18n.sideInterrupted ? 'failed' : '');
         if (jobs.length) cardJobActions(status,jobs,row);
         else {
             const restoreFocus = status.contains(document.activeElement);
@@ -966,6 +969,7 @@ function updateRow(row, group) {
     row.activeTrack = track.key;
 }
 function removeRow(row) {
+    BiliTracks.detach(row);
     const box=row.node.querySelector(".thumb");
     thumbs.unobserve(box); box.stopImage?.();
     stopDetail(row);
@@ -1174,6 +1178,7 @@ async function copyTracks(tracks) {
 }
 async function downloadGroup(group,destination) {
     if (isPageAttachment(group)) return startAttachment(group,destination);
+    if (BiliTracks.selection(group)) return startMedia(group,'mkv',null,destination);
     if (!destination) return withDestination(false,null,target => downloadGroup(group,target));
     const track = choice(group);
     if (track.record.inline) {

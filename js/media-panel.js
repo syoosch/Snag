@@ -132,14 +132,25 @@ function usesSeparateAudio(group,track) {
 function defaultAudioTrack(group) {
     return group.tracks.find(t => t.kind === 'audio' && t.defaultAudio) || group.tracks.find(t => t.kind === 'audio');
 }
-async function startMedia(group,mode = 'full',retryJob,destination,replacesFileId,clip = retryJob?.clip) {
+function danmakuAvailable(group) {
+    const {info,point,biliId} = group;
+    return group.kind === 'video' && !group.playerOnly && !group.rawSegment && !point?.live && !point?.ad &&
+        !point?.protectedMedia && !info?.batchRestricted && /^[1-9]\d{0,18}$/.test(biliId) &&
+        info?.cid === biliId && currentVideo?.cid === biliId && !!videoRoute && info.route === videoRoute.key;
+}
+const separateJob = job => job.clip || ['ass','srt','mkv'].includes(job.mode);
+async function startMedia(group,mode = 'full',retryJob,destination,replacesFileId,clip = retryJob?.clip,extras = mode === 'mkv' && BiliTracks.selection(group)) {
     if (tierRequests.get(group.key)?.pending) return;
     const track = choice(group), id = tabId;
+    const comments = mode === 'mkv';
+    if (comments && retryJob) extras = retryJob.trackOptions;
+    if (comments && (!danmakuAvailable(group) || extras?.cid !== group.biliId)) throw new Error(i18n.mediaDanmakuChanged);
     if (!destination) return withDestination(false,null,target => {
-        if (clip) {
+        if (clip || comments) {
             const current = groups.find(g => g.key === group.key);
-            if (id !== tabId || !current || choice(current)?.key !== track.key) throw new Error(i18n.mediaClipSourceChanged);
-            return startMedia(current,mode,retryJob,target,replacesFileId,clip);
+            if (id !== tabId || !current || current.biliId !== group.biliId || choice(current)?.key !== track.key)
+                throw new Error(comments ? i18n.mediaDanmakuChanged : i18n.mediaClipSourceChanged);
+            return startMedia(current,mode,retryJob,target,replacesFileId,clip,extras);
         }
         return startMedia(group,mode,retryJob,target,replacesFileId,clip);
     });
@@ -157,6 +168,7 @@ async function startMedia(group,mode = 'full',retryJob,destination,replacesFileI
         const request = {...source,...data};
         return retryJob ? mediaCommand('retry',{id:retryJob.id,request}) : mediaCommand('start',{request});
     };
+    if (comments) Object.assign(source,BiliTracks.data(group,extras));
     if (group.kind === 'image') {
         const versions = !track.record.inline && await eligibleImageFiles(group);
         const {file,key,title} = imageRequest(group,versions);
@@ -173,13 +185,13 @@ async function startMedia(group,mode = 'full',retryJob,destination,replacesFileI
         if (id !== tabId) return;
         render();
         const updated = groups.find(g => g.key === group.key);
-        if (updated?.tracks.some(t => t.kind === 'audio') && (!clip || choice(updated)?.key === track.key))
-            return startMedia(updated,mode,retryJob,destination,replacesFileId,clip);
+        if (updated?.tracks.some(t => t.kind === 'audio') && (!(clip || comments) || choice(updated)?.key === track.key))
+            return startMedia(updated,mode,retryJob,destination,replacesFileId,clip,extras);
         say(i18n.mediaNoAudio); return;
     }
     const pair = group.kind === 'video' && !!sound && sound !== track;
-    const tracks = pair && mode === 'audio' ? [sound] : pair && mode === 'full' ? [track,sound] : [track];
-    const page = group.biliId ? await chrome.tabs.get(id) : null;
+    const tracks = pair && mode === 'audio' ? [sound] : pair && (mode === 'full' || mode === 'mkv') ? [track,sound] : [track];
+    const page = comments ? await BiliTracks.verify(group) : group.biliId ? await chrome.tabs.get(id) : null;
     const files = tracks.map(t => mediaFile(t,group,page));
     if (clip) for (const [i,t] of tracks.entries()) {
         if (t.indexRange && t.initRange) {
@@ -193,6 +205,7 @@ async function startMedia(group,mode = 'full',retryJob,destination,replacesFileI
 }
 function activeJob(job) { return ['queued','downloading','processing','saving'].includes(job.state); }
 function mainDownloadMode(group,track) {
+    if (BiliTracks.selection(group)) return 'mkv';
     return group.kind === 'audio' && (group.biliId || track.separate) ? 'audio' : 'full';
 }
 function progressLabel(job,compact = false) {
@@ -203,6 +216,8 @@ function progressLabel(job,compact = false) {
 }
 function transferLabel(job,compact) {
     if (job.state === 'queued') return i18n.mediaQueued;
+    if (job.danmakuProgress) return [i18n.mediaDanmakuReading,job.danmakuProgress === '0' ? '' : job.danmakuProgress].join(' ').trim();
+    if (job.state === 'processing' && job.mode === 'mkv') return i18n.mediaDanmakuMerging;
     if (job.state === 'processing' && job.clip) return i18n.mediaClipProcessing;
     if (job.state === 'processing') return job.mode === 'full' ? i18n.mediaMerging : i18n.mediaExtracting;
     if (job.state === 'saving') return i18n.mediaSaving;
@@ -238,7 +253,7 @@ function jobButton(box,label,icon) {
     return button;
 }
 function jobActions(box,job,retry) {
-    const marker = job.clip ? MediaClip.marker(job.clip)+' ' : '';
+    const marker = job.clip ? MediaClip.marker(job.clip)+' ' : separateJob(job) ? job.mode.toUpperCase()+' · ' : '';
     const parts = [marker+progressLabel(job)];
     if (job.state === 'downloading' && job.totalParts) parts.push(bytes(job.bytes));
     const text = parts.filter(Boolean).join(' · '), active = activeJob(job);
@@ -271,17 +286,20 @@ function jobActions(box,job,retry) {
     } else action(i18n.mediaCancel,() => mediaCommand('cancel',{id:job.id}),'close');
     if (restoreFocus) (box.querySelector('button') || box.closest('.resource')?.querySelector('.download'))?.focus({preventScroll:true});
 }
-function cardJobs(track) {
-    const matching = mediaJobs.filter(j => j.tabId === tabId && j.key === track.key);
-    const whole = matching.filter(j => !j.clip);
+function cardJobs(track,group) {
+    const cid = group?.kind === 'video' && group.biliId;
+    const matching = mediaJobs.filter(j => j.tabId === tabId && (j.key === track.key ||
+        cid && (j.key === 'ass:'+cid || typeof j.key === 'string' && j.key.startsWith('srt:'+cid+':'))));
+    const whole = matching.filter(j => !separateJob(j));
     const latest = whole.findLast(activeJob) || whole.at(-1);
-    return matching.filter(j => j.clip ? activeJob(j) || j.state === 'failed' : j === latest && j.state !== 'done');
+    return matching.filter(j => separateJob(j) ? activeJob(j) || j.state === 'failed' &&
+        (j.clip || j === matching.findLast(other=>other.key === j.key && other.mode === j.mode && !other.clip)) : j === latest && j.state !== 'done');
 }
 function cardJobActions(status,jobs,row) {
     function render(box,job) {
-        jobActions(box,job,() => job.attachment ? mediaCommand('retry',{id:job.id}) : startMedia(row.group,job.mode,job));
+        jobActions(box,job,() => job.attachment || ['ass','srt'].includes(job.mode) ? mediaCommand('retry',{id:job.id}) : startMedia(row.group,job.mode,job));
     }
-    if (!jobs.some(j => j.clip)) {
+    if (!jobs.some(separateJob)) {
         delete status.dataset.clips;
         render(status,jobs[0]);
         return;

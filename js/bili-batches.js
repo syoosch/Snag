@@ -11,7 +11,7 @@ globalThis.BiliBatches = (() => {
             sourceUrl:b.sourceUrl,sourceIncognito:b.sourceIncognito,
             destination:{folder:b.target.handle?.name || '',path:b.target.path},
             rows:b.rows.map(row => ({
-                key:row.item.key,title:row.item.title,state:row.state,error:row.error,code:row.code,
+                key:row.item.key,title:row.item.title,state:row.state,error:row.error,code:row.code,notice:row.notice,
                 quality:row.quality,codec:row.codec,audioCodec:row.audioCodec,size:row.size,fileId:row.fileId,filename:row.filename
             })),current:b.job && view(b.job)
         }));
@@ -36,6 +36,19 @@ globalThis.BiliBatches = (() => {
             });
         },Math.max(0,nextAt-Date.now()));
     }
+    async function selectSubtitles(job,source,languages,signal) {
+        // Track IDs belong to one part. Even after preview or retry, fetch this
+        // part's own list and keep every track matching the requested languages.
+        const available = await BiliSubtitles.list(source,signal);
+        const wanted = languages === 'all' ? null : new Set(languages.map(lang=>lang.toLowerCase()));
+        const selected = available.filter(track=>!wanted || wanted.has(track.lang.toLowerCase()));
+        if (!selected.length) job.notice = 'batchNoSubtitles';
+        else {
+            job.request.subtitles = {...source,ids:selected.map(track=>track.id)};
+            if (wanted && new Set(selected.map(track=>track.lang.toLowerCase())).size < wanted.size)
+                job.notice = 'batchPartialSubtitles';
+        }
+    }
     async function run(b,row) {
         const {item} = row;
         const job = {id:'job-'+crypto.randomUUID(),title:item.title,mode:b.policy.mode,state:'downloading',ready:[],counts:[],batch:true};
@@ -44,23 +57,30 @@ globalThis.BiliBatches = (() => {
         try {
             await bridge('dirty');
             const cached = b.captured?.cid && String(item.cid) === String(b.captured.cid) ? b.captured : null;
-            const match = await BiliAPI.resolve(item,b.policy,signal,cached);
-            Object.assign(row,{quality:match.quality,codec:match.codec,audioCodec:match.audioCodec});
             const prefix = b.policy.prefix ? String(row.index).padStart(b.digits,'0')+' - ' : '';
-            job.request = {files:match.files,mode:b.policy.mode,title:prefix+item.title,destination:b.target,saveAs:false};
+            const prepare = async match => {
+                Object.assign(row,{quality:match.quality,codec:match.codec,audioCodec:match.audioCodec});
+                job.notice = undefined;
+                job.request = {files:match.files,danmaku:match.danmaku,danmakuTitle:b.danmakuTitle,
+                    mode:b.policy.mode,title:prefix+item.title,destination:b.target,saveAs:false};
+                if (match.subtitleSource) {
+                    job.allowEmptyDanmaku = true;
+                    await selectSubtitles(job,match.subtitleSource,b.policy.subtitles,signal);
+                    if (!job.request.subtitles && !match.danmaku) job.request.mode = 'full';
+                }
+                return prepareOutput(job,signal,false);
+            };
+            const match = await BiliAPI.resolve(item,b.policy,signal,cached);
             let result;
-            try { result = await prepareOutput(job,signal,false); }
+            try { result = await prepare(match); }
             catch (error) {
                 if (!match.cached || ![401,403,404,410].includes(error.sourceFailure?.status)) throw error;
                 await discard(job); job.plan = null; job.sizes = [];
-                const fresh = await BiliAPI.resolve(item,b.policy,signal);
-                job.request.files = fresh.files;
-                Object.assign(row,{quality:fresh.quality,codec:fresh.codec,audioCodec:fresh.audioCodec});
-                result = await prepareOutput(job,signal,false);
+                result = await prepare(await BiliAPI.resolve(item,b.policy,signal));
             }
             const file = result.output instanceof Blob ? result.output : await result.output.getFile();
             await save(job,file,outputName(job.request.title,result.ext),signal);
-            Object.assign(row,{state:'done',size:file.size,fileId:job.fileId,filename:job.filename,codec:row.codec || result.codec});
+            Object.assign(row,{state:'done',size:file.size,fileId:job.fileId,filename:job.filename,codec:row.codec || result.codec,notice:job.notice});
         } catch (error) {
             const code = error.code || error.sourceFailure?.status;
             if (signal.aborted) row.state = b.cancelled ? 'removed' : 'queued';
@@ -70,7 +90,7 @@ globalThis.BiliBatches = (() => {
                     batch.state = 'paused'; batch.limit = code;
                 }
             } else {
-                const skipped = error.kind === 'skipped' || [401,403,404,410].includes(code);
+                const skipped = error.kind === 'skipped' || error.message === 'mediaDanmakuEmpty' || [401,403,404,410].includes(code);
                 row.state = skipped ? 'skipped' : 'failed';
                 row.error = (error.kind || /^media[A-Z]/.test(error.message)) ? error.message : 'batchApiFailed';
                 row.code = code;
@@ -81,7 +101,15 @@ globalThis.BiliBatches = (() => {
         }
     }
     async function start(req) {
-        if (!Array.isArray(req?.items) || !req.items.length || !['full','video','audio'].includes(req.policy?.mode)) throw new Error('mediaBadFile');
+        if (!Array.isArray(req?.items) || !req.items.length || !['full','video','audio','mkv','ass'].includes(req.policy?.mode)) throw new Error('mediaBadFile');
+        const policy = {...req.policy};
+        if (policy.mode === 'mkv') {
+            const langs = policy.subtitles;
+            if (langs && langs !== 'all' && (!Array.isArray(langs) ||
+                langs.some(lang=>typeof lang !== 'string' || !/^[a-z]{2,3}(?:-[a-z0-9]{1,8}){0,3}$/i.test(lang)))) throw new Error('mediaBadFile');
+            if (Array.isArray(langs) && !langs.length) policy.subtitles = false;
+            if (!policy.subtitles && policy.comments === false) policy.mode = 'full';
+        }
         const target = await SnagFolders.resolve(req.destination) || {};
         target.path = SnagFolders.batchPath(target.path,req.title,req.policy.subfolder);
         const unique = new Map();
@@ -92,7 +120,7 @@ globalThis.BiliBatches = (() => {
         if (!unique.size) throw new Error('mediaBadFile');
         const rows = [...unique.values()], id = 'batch-'+crypto.randomUUID();
         const digits = rows.reduce((n,r) => Math.max(n,String(r.index).length),3);
-        batches.set(id,{id,title:req.title,catalog:req.catalog,rows,digits,target,policy:req.policy,captured:req.captured,
+        batches.set(id,{id,title:req.title,catalog:req.catalog,rows,digits,target,policy,captured:req.captured,danmakuTitle:req.danmakuTitle,
             sourceUrl:req.sourceUrl,sourceIncognito:req.sourceIncognito,state:'running'});
         notify(true); wake();
         return id;

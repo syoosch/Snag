@@ -43,8 +43,10 @@ function mountDiskFile(fs, path, handle, writable) {
 }
 
 function inspect(core,path) {
+    let frameWidth, frameHeight, subtitleCount = 0;
     let height = 0, fps = 0, duration = 0, start = 0, audio = false, video = false, videoCodec = '', audioCodec = '', videoIndex;
     core.setLogger(({message}) => {
+        if (/Stream #.*Subtitle:\s*(?:ass|subrip)\b/i.test(message)) subtitleCount++;
         const time = /Duration:\s*(\d+):(\d+):([\d.]+)/.exec(message);
         if (time) duration = Number(time[1])*3600 + Number(time[2])*60 + Number(time[3]);
         const offset = /,\s*start:\s*(-?[\d.]+)/.exec(message);
@@ -58,15 +60,19 @@ function inspect(core,path) {
         videoIndex = Number(/Stream #0:(\d+)/.exec(message)?.[1]);
         videoCodec = SnagFormat.codec(/Video:\s*([\w-]+)/.exec(message)?.[1],'video');
         const size = /[, ](\d{2,5})x(\d{2,5})(?:[ ,\[]|$)/.exec(message);
-        if (size) height = Math.min(+size[1],+size[2]);
+        if (size) {
+            frameWidth = Number(size[1]); frameHeight = Number(size[2]);
+            height = Math.min(frameWidth,frameHeight);
+        }
         fps = Number(/([\d.]+) fps\b/.exec(message)?.[1]);
     });
     core.reset();
     core.exec('-hide_banner','-protocol_whitelist','file','-i',path);
-    return {height,fps,duration,start,audio,video,videoCodec,audioCodec,videoIndex};
+    return {height,fps,duration,start,audio,video,videoCodec,audioCodec,videoIndex,frameWidth,frameHeight,subtitleCount};
 }
-function inspectOutput(core,expected,mode) {
-    const {height,fps,duration,audio,video,videoCodec,audioCodec}=inspect(core,'/output');
+function inspectOutput(core,expected,mode,tracks) {
+    const {height,fps,duration,audio,video,videoCodec,audioCodec,subtitleCount}=inspect(core,'/output');
+    if (mode === 'mkv' && (!video || !tracks || subtitleCount !== tracks)) throw new Error('mediaDanmakuMux');
     const codec = video ? videoCodec : audioCodec;
     if (!expected) return codec;
     if (mode !== 'video' && expected.audio !== false && !audio) throw new Error('mediaNoAudio');
@@ -148,7 +154,7 @@ function clipWindow(core,inputs,clip,mode,quality,audioOnly) {
             duration:end!=null ? end-begin : 0,tolerance:Math.max(0.35,picture?.fps ? 3/picture.fps : 0)}};
 }
 
-async function convert({inputs, output, mode, paired, expected, clip, audioOnly}) {
+async function convert({inputs, output, mode, paired, expected, clip, audioOnly, comments, danmaku, subtitles = []}) {
     const handles = [];
     try {
         const wasm = new URL('../lib/ffmpeg/ffmpeg-core.wasm', location.href).href;
@@ -178,8 +184,14 @@ async function convert({inputs, output, mode, paired, expected, clip, audioOnly}
             if (/matches no streams|does not contain any stream/i.test(message)) missing = true;
         });
         let ext = 'mp4', format = 'mp4';
-        let audioFirst = false;
-        if (paired) {
+        let audioFirst = false, picture;
+        if (mode === 'mkv') {
+            picture = inspect(core,'/input0');
+            audioFirst = paired && !picture.video;
+            if (audioFirst) picture = inspect(core,'/input1');
+            if (!picture.video) throw new Error('mediaNoVideo');
+            core.reset();
+        } else if (paired) {
             core.exec(...flags,'-protocol_whitelist','file','-i','/input0');
             audioFirst = !hasVideo;
             core.reset();
@@ -197,10 +209,34 @@ async function convert({inputs, output, mode, paired, expected, clip, audioOnly}
         const map = mode === 'audio' ? ['-map','0:a:0'] : mode === 'video' ? ['-map','0:V:0'] :
             paired ? ['-map', (audioFirst ? '1' : '0') + ':V:0','-map',(audioFirst ? '0' : '1') + ':a:0'] :
             ['-map','0:V:0?','-map','0:a?'];
+        const subtitleFlags = [];
+        if (mode === 'mkv') {
+            // Both subtitle formats must stop at the end of the picture.
+            const duration = picture.duration || danmaku?.duration || 0;
+            if (subtitles.length) importScripts('bili-subtitles.js');
+            if (comments) {
+                importScripts('danmaku-ass.js');
+                const subtitle = DanmakuASS.render(comments,{duration,
+                    width:picture.frameWidth || danmaku.width,height:picture.frameHeight || danmaku.height});
+                if (!subtitle.count) throw new Error('mediaDanmakuEmpty');
+                subtitles.unshift({text:subtitle.text,title:danmaku.title,language:'chi',ass:true});
+            }
+            for (const [i,track] of subtitles.entries()) {
+                const type = track.ass ? 'ass' : 'srt', path = '/sub'+i+'.'+type;
+                const text = track.ass ? track.text : BiliSubtitles.render(track.cues,duration);
+                core.FS.writeFile(path,new TextEncoder().encode(text));
+                args.push('-protocol_whitelist','file','-f',type,'-i',path);
+                map.push('-map',(inputs.length+i)+':s:0');
+                subtitleFlags.push('-metadata:s:s:'+i,'title='+track.title,'-metadata:s:s:'+i,'language='+track.language,
+                    '-disposition:s:'+i,i === 0 ? 'default' : '0');
+            }
+            ext = 'mkv'; format = 'matroska';
+        }
         const exec = type => core.exec(...flags, ...args, ...map, ...(window?.output || []), '-c','copy','-map_metadata','-1',
-            ...(type === 'mp4' ? ['-movflags','+faststart'] : []),'-f',type,'/output');
+            ...subtitleFlags,...(type === 'mp4' ? ['-movflags','+faststart'] : []),'-f',type,'/output');
         missing = false;
         if (exec(format) !== 0) {
+            if (mode === 'mkv') throw new Error('mediaDanmakuMux');
             if (missing) throw new Error(mode === 'video' ? 'mediaNoVideo' : 'mediaNoAudio');
             core.reset();
             ext = mode === 'audio' ? 'mka' : 'mkv';
@@ -209,7 +245,7 @@ async function convert({inputs, output, mode, paired, expected, clip, audioOnly}
         const last = handles[handles.length-1];
         last.flush();
         if (!last.getSize()) throw new Error('mediaBadFile');
-        return {ext,codec:inspectOutput(core,expected,mode)};
+        return {ext,codec:inspectOutput(core,expected,mode,subtitles.length)};
     } finally {
         for (const handle of handles) handle.close();
     }

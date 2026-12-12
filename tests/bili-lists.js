@@ -145,6 +145,12 @@ test('B 站列表播放器与当前音画的关联',async t => {
     await setPlayer(first);
     await matched(first);
     const sameDocument = await panel.eval('generation');
+    await call(panel,()=>{
+        document.querySelector('#cards .track-options').click();
+        $id('tracks-comments').click();
+        $id('tracks-apply').click();
+    });
+    await wait('document.querySelector("#cards .track-options[data-active]")','comments selected on the first item');
     // Let an old public reply arrive after the actual player changed but before its next metadata event.
     await panel.eval('Promise.resolve(frames.get(0).qualityScan)');
     await call(panel,(cid,body)=>{
@@ -161,6 +167,16 @@ test('B 站列表播放器与当前音画的关联',async t => {
     await call(page,part=>{window.player={getManifest:()=>({cid:part.cid}),getVideoInfo:()=>part}},secondPart);
     await panel.eval('window.finishOldList(); window.oldLookup');
     assert.ok(await panel.eval('!publicTracks.length'),'old public files are discarded before the next scan');
+    const switched = await call(panel,async()=>{
+        const original = mediaCommand, submitted = [];
+        mediaCommand = (op,args) => op === 'start' ? submitted.push(args.request.mode) : original(op,args);
+        try {
+            await document.querySelector('#cards .download').onclick();
+            return {submitted,cleared:currentVideo?.cid!=='84101'};
+        } finally { mediaCommand = original; }
+    });
+    assert.deepEqual(switched,{submitted:[],cleared:true});
+    t.check('收藏夹自动换集但尚未触发加载事件时，不提交旧视频或弹幕',true);
     await observe(secondPart);
     await call(page,(cid,stale)=>{
         window.__INITIAL_STATE__.videoData=stale;
@@ -169,6 +185,7 @@ test('B 站列表播放器与当前音画的关联',async t => {
     },secondPart.cid,view(first));
     await matched(secondPart);
     assert.equal(await panel.eval('generation'),sameDocument);
+    assert.ok(await panel.eval('!document.querySelector("#cards .track-options[data-active]")'));
     assert.ok(await panel.eval('currentVideo.title.includes("分 P 2") && groups.every(g=>!g.biliId || g.biliId==="'+secondPart.cid+'")'));
     t.check('收藏夹地址不变、播放器只给 CID 时，按该分 P 的清单识别换片，单独预载不会改变当前项',true);
 

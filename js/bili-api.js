@@ -144,7 +144,58 @@ globalThis.BiliAPI = (() => {
             return {files:[item],quality:mode !== 'audio' ? info.quality : null,codec:''};
         }
     }
+    async function episode(epId,signal,cid) {
+        const season = await request('/pgc/view/web/season',{ep_id:epId},signal);
+        const ep = [...(season?.episodes || []),...(season?.section || []).flatMap(s=>s.episodes || [])]
+            .find(e=>String(e.id || e.ep_id) === String(epId) && (!cid || String(e.cid) === String(cid)));
+        if (!ep?.cid) throw failure(-404);
+        guarded(season);
+        guarded(ep);
+        return ep;
+    }
+    // Looking up languages may need the selected part's CID, never its media URLs.
+    async function partInfo(row,signal) {
+        signal?.throwIfAborted();
+        let {cid,aid,bvid,epId,duration,dimension} = row;
+        if (row.invalid || !epId && !aid && !bvid) throw failure(-404);
+        if (!cid && epId) {
+            const ep = await episode(epId,signal);
+            cid = ep.cid; aid ||= ep.aid; bvid ||= ep.bvid;
+            duration ||= Number(ep.duration)/1000;
+            dimension ||= ep.dimension;
+        } else if (!cid) {
+            const view = await request('/x/web-interface/view',bvid ? {bvid} : {aid},signal);
+            const part = Number(row.part || 1);
+            const page = view?.pages?.find(p => Number(p.page) === part);
+            cid = page?.cid || (part === 1 && !view?.pages?.length && view?.cid);
+            if (!cid) throw failure(-404);
+            guarded(view);
+            aid ||= view.aid; bvid ||= view.bvid;
+            duration = page?.duration || duration || view.duration;
+            dimension = page?.dimension || dimension || view.dimension;
+        }
+        return {cid:String(cid),aid,bvid,epId,duration,dimension};
+    }
+    async function subtitleSource(row,signal) {
+        const {cid,aid,bvid,epId} = await partInfo(row,signal);
+        return {cid,aid,bvid,epId};
+    }
     async function resolve(row,policy,signal,captured) {
+        const mux = policy.mode === 'mkv';
+        const comments = policy.mode === 'ass' || mux && policy.comments !== false;
+        const subtitles = mux && policy.subtitles;
+        const owner = row.bvid ? {bvid:row.bvid} : {aid:row.aid};
+        const {duration,dimension,...source} = row.epId && !comments && !subtitles ? row : await partInfo(row,signal);
+        const {cid,aid} = source;
+        const finish = (result,info) => {
+            if (subtitles) result.subtitleSource = source;
+            if (!comments) return result;
+            const video = info?.dash?.video?.find(v=>Number(v.id) === result.quality) || dimension;
+            return {...result,danmaku:{cid,aid,width:video?.width,height:video?.height,
+                duration:Number(info?.timelength)/1000 || Number(info?.dash?.duration) || Number(duration) || 0}};
+        };
+        if (policy.mode === 'ass') return finish({files:[]});
+        if (policy.mode === 'mkv') policy = {...policy,mode:'full'};
         if (captured && String(captured.cid) === String(row.cid) && captured.at > Date.now()-90000) {
             const ready = select(guarded(captured),policy);
             const codecFits = !policy.codec || policy.codec === 'auto' || policy.mode === 'audio' || ready?.codec === policy.codec;
@@ -153,15 +204,7 @@ globalThis.BiliAPI = (() => {
             const expected = captured.tiers?.filter(q=>q <= cap);
             // A partial player menu cannot establish what the account can download at another tier.
             if (ready && codecFits && soundFits && (policy.mode === 'audio' || ready.quality === cap ||
-                expected?.length && ready.quality === Math.max(...expected))) return {...ready,cached:true};
-        }
-        const owner = row.bvid ? {bvid:row.bvid} : {aid:row.aid};
-        let cid = row.cid;
-        if (!cid && !row.epId) {
-            const view = await request('/x/web-interface/view',owner,signal);
-            const part = Number(row.part || 1);
-            cid = view?.pages?.find(p => Number(p.page) === part)?.cid || (part === 1 && view?.cid);
-            if (!cid) throw failure(-404);
+                expected?.length && ready.quality === Math.max(...expected))) return finish({...ready,cached:true},captured);
         }
         const params = {qn:Number(policy.quality) || 127,fnver:0,fnval:4048,fourk:1};
         if (cid) params.cid = cid;
@@ -183,7 +226,25 @@ globalThis.BiliAPI = (() => {
         }
         const result = select(info,policy);
         if (!result) throw Object.assign(new Error('batchNoTracks'),{kind:'skipped'});
+        return finish(result,info);
+    }
+    async function playerInfo(params,signal) {
+        // Only subtitle lookup needs the AV number when the player exposes just
+        // the episode ID and CID. Never infer it from the season's latest episode.
+        let owner;
+        if (!params.aid && !params.bvid) {
+            if (!params.ep_id || !params.cid) throw failure(-404);
+            const ep = await episode(params.ep_id,signal,params.cid);
+            if ((typeof ep.aid === 'string' || Number.isSafeInteger(ep.aid)) && /^[1-9]\d{0,18}$/.test(ep.aid))
+                owner = {aid:String(ep.aid)};
+            else if (typeof ep.bvid === 'string' && /^BV[a-zA-Z0-9]{1,30}$/.test(ep.bvid))
+                owner = {bvid:ep.bvid};
+            else throw failure(-404);
+        }
+        const result = await request('/x/player/wbi/v2',await signed({...params,...owner},signal),signal);
+        if (owner?.aid && result?.aid != null && String(result.aid) !== owner.aid ||
+            owner?.bvid && result?.bvid != null && result.bvid !== owner.bvid) throw failure(-404);
         return result;
     }
-    return {catalog,resolve,select};
+    return {catalog,resolve,select,player:playerInfo,subtitleSource};
 })();

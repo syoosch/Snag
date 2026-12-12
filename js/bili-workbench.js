@@ -12,10 +12,13 @@ globalThis.BiliWorkbench = (() => {
     let expandedPages;
     let source, opened, catalog, group, anchor, current, temporary, discovery, revision = 0, loading = false, auto, submitting = false;
     let folderRoot = i18n.folderBrowser, folderPath = '', statusKey = '';
-    const defaults = {mode:'full',quality:'0',codec:'auto',audio:'best',subfolder:true,prefix:true};
-    let policy = {...defaults};
+    const defaults = {mode:'full',quality:'0',codec:'auto',audio:'best',subfolder:true,prefix:true,comments:false,subtitles:false};
+    const languageNames = new Map(), samples = new Map();
+    let languageRevision = 0;
+    let policy = {...defaults,languages:'all'};
     const options = {
-        mode:[['full',i18n.batchFull],['audio',i18n.mediaAudioOnly],['video',i18n.mediaVideoOnly]],
+        mode:[['full',i18n.batchFull],['ass',i18n.mediaDanmakuOnly+' (ASS)'],
+            ['audio',i18n.mediaAudioOnly],['video',i18n.mediaVideoOnly]],
         quality:[['0',i18n.batchHighest],['127','8K'],['120','4K'],['116','1080P60'],['112',i18n.batchHighBitrate],['80','1080P'],['64','720P'],['32','480P']],
         codec:[['auto',i18n.batchAutoCodec],['H.264','H.264'],['H.265','HEVC'],['AV1','AV1']],
         audio:[['aac',i18n.batchAac],['best',i18n.batchBestAudio]]
@@ -135,7 +138,7 @@ globalThis.BiliWorkbench = (() => {
     function selectionState() {
         tabs();
         ui('clear').disabled = !selected.size;
-        ui('start').disabled = !selected.size || submitting || loading && !!discovery;
+        ui('start').disabled = !selected.size || submitting || loading && !!discovery || needsLanguage();
         ui('start').lastElementChild.textContent = word('batchStart',selected.size);
     }
     function markParent(check,parts) {
@@ -318,6 +321,7 @@ globalThis.BiliWorkbench = (() => {
                 selected.delete(row.key); children.forEach(r=>choose(r,true,g.key));
             }
             g.items.splice(at,1,...children); renderRows();
+            if (samples.size) updateSamples();
             if (focused && g === group && document.activeElement === document.body) {
                 const key = CSS.escape(row.key);
                 ui('rows').querySelector('[data-archive="'+key+'"] .part-toggle, [data-key="'+key+'"] input')?.focus({preventScroll:true});
@@ -329,7 +333,11 @@ globalThis.BiliWorkbench = (() => {
         if (loading || !group?.more) return false;
         const token = revision, g = group;
         loading = true; note(); renderRows();
-        try { await BiliCatalog.next(g,opened.r,expandedPages); return true; }
+        try {
+            await BiliCatalog.next(g,opened.r,expandedPages);
+            if (token === revision && samples.size) updateSamples();
+            return true;
+        }
         catch (error) { if (token === revision && group === g) note(error.message); return false; }
         finally { if (token === revision) {
             loading = false; renderRows();
@@ -338,6 +346,8 @@ globalThis.BiliWorkbench = (() => {
     }
     async function open(s,refresh = false) {
         if (!s) return;
+        closeLanguages();
+        languageNames.clear();
         const token = ++revision;
         discovery?.abort(); const controller = discovery = new AbortController();
         const previous = refresh && catalog;
@@ -397,23 +407,138 @@ globalThis.BiliWorkbench = (() => {
         }
     }
     function close() {
+        closeLanguages();
         revision++; discovery?.abort(); auto = null; loading = false; bench.hidden = true;
         unobserveCovers();
         document.body.classList.remove('workbench-open');
         ui('entry').focus({preventScroll:true});
     }
+    const needsLanguage = () => policy.mode === 'full' && policy.subtitles && !policy.languages.length;
+    function closeLanguages() {
+        languageRevision++;
+        samples.clear();
+        ui('language-sample').replaceChildren();
+        ui('language-list').replaceChildren();
+        ui('language-options').hidden = true;
+        ui('choose-languages').setAttribute('aria-expanded','false');
+    }
+    function savePolicy() {
+        renderPolicy();
+        selectionState();
+        // Never restore a cleared language list as an instruction to download every language.
+        const saved = needsLanguage() ? {...policy,subtitles:false,languages:'all'} : policy;
+        return chrome.storage.local.set({biliBatchPolicy:saved});
+    }
+    function renderLanguages() {
+        const all = ui('languages-all'), list = ui('language-list');
+        const every = policy.languages === 'all';
+        all.checked = every;
+        all.indeterminate = !every && policy.languages.length > 0;
+        const languages = new Set(languageNames.keys());
+        if (!every) for (const code of policy.languages) languages.add(code);
+        list.replaceChildren();
+        for (const code of languages) {
+            const label = el('label',null,'policy-flag'), box = el('input');
+            box.type = 'checkbox'; box.value = code; box.checked = every || policy.languages.includes(code);
+            label.append(box,el('span',languageLabel(code)));
+            list.append(label);
+        }
+    }
+    // The preview is opt-in. Only query one reference episode, even in large collections.
+    async function loadLanguages() {
+        const token = ++languageRevision, row = samples.get(ui('language-sample').value);
+        if (!row) return;
+        const {cid,aid,bvid,epId,part} = row;
+        const status = ui('language-status');
+        status.hidden = false; status.textContent = i18n.biliTrackLoading;
+        ui('language-refresh').disabled = true;
+        try {
+            const tracks = await mediaCommand('subtitles',{request:{batchItem:{cid,aid,bvid,epId,part}}});
+            if (token !== languageRevision) return;
+            for (const t of tracks) languageNames.set(t.lang.toLowerCase(),t.title);
+            status.hidden = !!tracks.length;
+            status.textContent = tracks.length ? '' : i18n.biliTrackEmpty;
+            renderLanguages();
+            renderPolicy();
+        } catch (error) {
+            if (token === languageRevision) status.textContent = error.message;
+        } finally {
+            if (token === languageRevision) ui('language-refresh').disabled = false;
+        }
+    }
+    function updateSamples() {
+        const select = ui('language-sample');
+        const previous = select.value, entries = document.createDocumentFragment();
+        samples.clear();
+        let first, playing;
+        for (const g of catalog?.groups || []) for (const row of g.items) {
+            if (row.invalid || samples.has(row.key)) continue;
+            if (selected.has(row.key)) first ||= row.key;
+            if (isCurrent(row)) playing ||= row.key;
+            samples.set(row.key,row);
+            entries.append(new Option(row.title,row.key));
+        }
+        if (!samples.size || previous && !samples.has(previous)) return closeLanguages();
+        select.replaceChildren(entries);
+        select.value = previous || first || playing || select.options[0].value;
+        return true;
+    }
+    ui('choose-languages').onclick = () => {
+        if (!ui('language-options').hidden) return closeLanguages();
+        if (!updateSamples()) return;
+        ui('language-options').hidden = false;
+        ui('choose-languages').setAttribute('aria-expanded','true');
+        renderLanguages();
+        loadLanguages();
+    };
+    ui('language-sample').onchange = ui('language-refresh').onclick = loadLanguages;
+    ui('languages-all').onchange = () => {
+        policy.languages = ui('languages-all').checked ? 'all' : [];
+        renderLanguages();
+        savePolicy();
+    };
+    ui('language-list').onchange = () => {
+        policy.languages = [...ui('language-list').querySelectorAll('input:checked')].map(box=>box.value);
+        ui('languages-all').checked = false;
+        ui('languages-all').indeterminate = !!policy.languages.length;
+        savePolicy();
+    };
+    function languageLabel(code) {
+        if (languageNames.has(code)) return languageNames.get(code);
+        try {
+            const lang = code.replace(/^ai-/,'');
+            const label = new Intl.DisplayNames([document.documentElement.lang],{type:'language'}).of(lang);
+            return lang === code ? label : label+' ('+i18n.mediaSubtitleAI+')';
+        } catch { return code; }
+    }
     function renderPolicy() {
         const labels = [];
         for (const [name,items] of Object.entries(options)) {
             const select = ui(name); select.value = policy[name];
-            select.parentElement.hidden = policy.mode === 'audio' && ['quality','codec'].includes(name) || policy.mode === 'video' && name === 'audio';
+            select.parentElement.hidden = policy.mode === 'ass' && name !== 'mode' ||
+                policy.mode === 'audio' && ['quality','codec'].includes(name) || policy.mode === 'video' && name === 'audio';
             if (!select.parentElement.hidden && (name !== 'audio' || policy.mode === 'audio'))
                 labels.push(items.find(([value])=>value === policy[name])?.[1]);
+        }
+        const full = policy.mode === 'full';
+        ui('tracks').hidden = !full;
+        ui('comments').checked = policy.comments;
+        ui('subtitles').checked = policy.subtitles;
+        const choose = ui('choose-languages');
+        choose.hidden = !policy.subtitles;
+        if ((!full || !policy.subtitles) && !ui('language-options').hidden) closeLanguages();
+        const languages = policy.languages === 'all' ? i18n.batchAllLanguages :
+            policy.languages.map(languageLabel).join(document.documentElement.lang.startsWith('zh') ? '、' : ', ') || i18n.batchChooseLanguages;
+        choose.title = choose.textContent = languages;
+        ui('language-required').hidden = !needsLanguage();
+        if (full && (policy.comments || policy.subtitles)) {
+            labels[0] = ['MKV',policy.comments && i18n.biliTrackComments,
+                policy.subtitles && i18n.biliTrackSubtitles+' ('+languages+')'].filter(Boolean).join(' · ');
         }
         ui('subfolder').checked = policy.subfolder; ui('prefix').checked = policy.prefix;
         ui('folder').disabled = typeof showDirectoryPicker !== 'function';
         ui('default').hidden = !temporary;
-        ui('formats').textContent = labels.join(' · ');
+        ui('formats').title = ui('formats').textContent = labels.join(' · ');
         const path = SnagFolders.batchPath(temporary ? '' : folderPath,catalog?.title,!!catalog && policy.subfolder);
         ui('destination').textContent = word('batchDestination',SnagFolders.displayPath(temporary?.name || folderRoot,path));
         ui('adjust').textContent = i18n[ui('policy').hidden ? 'batchAdjust' : 'batchCollapse'];
@@ -425,7 +550,10 @@ globalThis.BiliWorkbench = (() => {
         renderPolicy();
     }
     const ready = chrome.storage.local.get('biliBatchPolicy').then(value => {
-        policy = {...defaults,...value.biliBatchPolicy}; renderPolicy();
+        policy = {...defaults,languages:'all',...value.biliBatchPolicy};
+        if (policy.mode === 'mkv') { policy.mode = 'full'; policy.comments = true; }
+        if (!Array.isArray(policy.languages) || !policy.languages.length) policy.languages = 'all';
+        renderPolicy();
     });
     for (const [name,items] of Object.entries(options)) {
         ui(name).append(...items.map(([value,label])=>new Option(label,value)));
@@ -433,7 +561,11 @@ globalThis.BiliWorkbench = (() => {
     for (const name of Object.keys(defaults)) ui(name).onchange = async () => {
         await ready;
         policy[name] = ui(name).type === 'checkbox' ? ui(name).checked : ui(name).value;
-        renderPolicy(); await chrome.storage.local.set({biliBatchPolicy:policy});
+        if (!policy.languages.length && (name === 'subtitles' || name === 'mode')) {
+            policy.subtitles = false;
+            policy.languages = 'all';
+        }
+        await savePolicy();
     };
     ui('entry').onclick = () => { open(source); ui('back').focus(); };
     ui('back').onclick = close;
@@ -471,7 +603,7 @@ globalThis.BiliWorkbench = (() => {
         else close();
     });
     ui('start').onclick = async () => {
-        if (!selected.size || submitting || !catalog) return;
+        if (!selected.size || submitting || !catalog || needsLanguage()) return;
         submitting = true; renderRows();
         try {
             const unique = new Map();
@@ -484,9 +616,12 @@ globalThis.BiliWorkbench = (() => {
                 }
             }
             const items = [...unique.values()].filter(row=>selected.has(row.key) && !row.invalid);
-            const request = {title:catalog.title,catalog:catalog.key,items,policy:{...policy},
+            const {languages,comments,subtitles,...settings} = policy;
+            if (settings.mode === 'full' && (comments || subtitles))
+                Object.assign(settings,{mode:'mkv',comments,subtitles:subtitles && languages});
+            const request = {title:catalog.title,catalog:catalog.key,items,policy:settings,
                 sourceUrl:sourcePageUrl,sourceIncognito:sourcePagePrivate};
-            if (batchCaptured && items.some(row=>row.cid === batchCaptured.cid)) request.captured = batchCaptured;
+            if (policy.mode !== 'ass' && batchCaptured && items.some(row=>row.cid === batchCaptured.cid)) request.captured = batchCaptured;
             const id = await withDestination(true,temporary,destination=>{
                 if (items.length > 50 && !confirm(word('batchConfirm',items.length))) return;
                 return mediaCommand('batchStart',{request:{...request,destination}});
