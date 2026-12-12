@@ -148,7 +148,7 @@ function clipWindow(core,inputs,clip,mode,quality,audioOnly) {
     }
     const output=[...(begin ? ['-ss',begin.toFixed(6)] : []),...(end!=null ? ['-t',(end-begin).toFixed(6)] : [])];
     const picture=streams[index];
-    return {args,output,mode:mode==='full' && audioOnly ? 'audio' : mode,
+    return {args,output,begin,end,mode:mode==='full' && audioOnly ? 'audio' : mode,
         expected:{height:quality?.height || picture?.height,codec:quality?.codec || picture?.videoCodec,
             fps:quality?.fps,audio:!!quality?.videoId || streams.some(s=>s.audio),audioCodec:streams.find(s=>s.audio)?.audioCodec,
             duration:end!=null ? end-begin : 0,tolerance:Math.max(0.35,picture?.fps ? 3/picture.fps : 0)}};
@@ -211,20 +211,30 @@ async function convert({inputs, output, mode, paired, expected, clip, audioOnly,
             ['-map','0:V:0?','-map','0:a?'];
         const subtitleFlags = [];
         if (mode === 'mkv') {
-            // Both subtitle formats must stop at the end of the picture.
-            const duration = picture.duration || danmaku?.duration || 0;
+            // Stream copy drops packets before output -ss. Use the first
+            // representable ASS/SRT tick at or after that cut, both for
+            // clipping the cues and for -itsoffset. Never shift the A/V.
+            if (window && !(window.end > window.begin)) throw new Error('mediaClipInvalid');
+            const cutUs = Math.round((window?.begin ?? 0)*1e6);
+            const assBegin = Math.ceil(cutUs/10000)/100;
+            const srtBegin = Math.ceil(cutUs/1000)/1000;
+            const end = window ? window.end : picture.duration || danmaku?.duration || 0;
             if (subtitles.length) importScripts('bili-subtitles.js');
             if (comments) {
                 importScripts('danmaku-ass.js');
-                const subtitle = DanmakuASS.render(comments,{duration,
+                if (window && assBegin >= end) throw new Error('mediaClipNoDanmaku');
+                const subtitle = DanmakuASS.render(comments,{duration:end-assBegin,begin:assBegin,
                     width:picture.frameWidth || danmaku.width,height:picture.frameHeight || danmaku.height});
-                if (!subtitle.count) throw new Error('mediaDanmakuEmpty');
+                if (!subtitle.count) throw new Error(window ? 'mediaClipNoDanmaku' : 'mediaDanmakuEmpty');
                 subtitles.unshift({text:subtitle.text,title:danmaku.title,language:'chi',ass:true});
             }
             for (const [i,track] of subtitles.entries()) {
                 const type = track.ass ? 'ass' : 'srt', path = '/sub'+i+'.'+type;
-                const text = track.ass ? track.text : BiliSubtitles.render(track.cues,duration);
+                const begin = track.ass ? assBegin : srtBegin;
+                if (window && begin >= end) throw new Error('mediaClipNoSubtitles');
+                const text = track.ass ? track.text : BiliSubtitles.render(track.cues,end-begin,window ? begin : undefined);
                 core.FS.writeFile(path,new TextEncoder().encode(text));
+                if (begin) args.push('-itsoffset',begin.toFixed(6));
                 args.push('-protocol_whitelist','file','-f',type,'-i',path);
                 map.push('-map',(inputs.length+i)+':s:0');
                 subtitleFlags.push('-metadata:s:s:'+i,'title='+track.title,'-metadata:s:s:'+i,'language='+track.language,

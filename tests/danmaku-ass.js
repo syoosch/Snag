@@ -41,6 +41,17 @@ test('UTF-8 ASS、滚动方向、固定位置、描边和 BGR 颜色',()=>{
     assert.match(lines[5],/\\fs69\\c&H000000&\\3c&HFFFFFF&/);
 });
 
+test('片段开头已在画面中的正向、反向和固定弹幕继续显示，末尾不延长',()=>{
+    const rows = [row(1,40000),row(4,56000),row(1,57000),row(6,57000),row(5,60500),row(1,61000)];
+    const lines = events(rows,{begin:58,duration:3});
+    assert.equal(lines.length,4);
+    assert.match(lines[0],/0:00:00.00,0:00:02.20/);
+    assert.match(lines[1],/0:00:00.00,0:00:03.00/);
+    assert.deepEqual(path(lines[1]).filter((_,i)=>!(i%2)),[1620,720]);
+    assert.deepEqual(path(lines[2]).filter((_,i)=>!(i%2)),[300,1200]);
+    assert.match(lines[3],/0:00:02.50,0:00:03.00/);
+});
+
 test('竖屏按短边缩放，长固定弹幕限制在画面内',()=>{
     const rows = [row(5,0,'长'.repeat(55)),row(4),row(1)];
     const options = {width:720,height:1280};

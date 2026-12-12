@@ -794,7 +794,7 @@ async function readDanmaku(job,signal) {
         notify();
     }
 }
-async function prepareOutput(job,signal,tryManifest) {
+async function prepareOutput(job,signal,tryManifest,extras = {}) {
     const req = job.request;
     // Check for comments before starting a large media transfer. A standalone
     // subtitle has no media plan and never opens a media URL or starts FFmpeg.
@@ -806,7 +806,7 @@ async function prepareOutput(job,signal,tryManifest) {
         if (!subtitles?.length) req.mode = 'full';
     }
     if (req.subtitles) {
-        subtitles = await BiliSubtitles.read(req.subtitles,signal,req.mode === 'mkv');
+        subtitles = extras.subtitles ??= await BiliSubtitles.read(req.subtitles,signal,req.mode === 'mkv');
         if (req.mode === 'srt') {
             const {lang,title,text} = subtitles[0];
             job.title = req.title+' · '+title;
@@ -814,7 +814,7 @@ async function prepareOutput(job,signal,tryManifest) {
         }
     }
     if (req.danmaku) {
-        comments = await readDanmaku(job,signal).catch(omitEmptyDanmaku);
+        comments = extras.comments ??= await readDanmaku(job,signal).catch(omitEmptyDanmaku);
         if (req.mode === 'ass') {
             const {text,count} = DanmakuASS.render(comments,req.danmaku);
             if (!count) throw new Error('mediaDanmakuEmpty');
@@ -836,19 +836,29 @@ async function prepareOutput(job,signal,tryManifest) {
             await receiveYouTube(job,signal);
         }
     }
-    job.plan ||= await MediaSources.plan(request,file => withNetworkTimeout(signal,'mediaPlaylistReadFailed',(s,touch) => readList(file,s,touch)));
+    const refresh = job.plan?.refreshIndex;
+    const plan = job.plan && !refresh ? job.plan : await MediaSources.plan(request,file =>
+        withNetworkTimeout(signal,'mediaPlaylistReadFailed',(s,touch) => readList(file,s,touch)));
     if (req.clip) {
-        job.plan.clip ||= {...req.clip,duration:req.duration || req.youtube?.duration,strategy:'full'};
-        if (!job.forceFullClip && !req.youtube && !job.ready.some(Boolean)) await indexedClipPlan(job.plan,req.clip,signal,request);
-        job.clipStrategy=job.plan.clip.strategy;
-        notify(true);
+        plan.clip ||= {...req.clip,duration:req.duration || req.youtube?.duration,strategy:'full'};
+        if (!job.forceFullClip && !req.youtube && (refresh || !job.ready.some(Boolean))) await indexedClipPlan(plan,req.clip,signal,request);
+        if (refresh) {
+            if (job.ready.some((file,i)=>file && !sameIndexedInput(job.plan,plan,i))) {
+                await discard(job);
+                job.directory = await root.getDirectoryHandle(job.id,{create:true});
+            }
+            job.sizes = [];
+        }
+        job.clipStrategy=plan.clip.strategy;
     }
-    const tracks = job.plan.tracks;
+    job.plan = plan;
+    const tracks = plan.tracks;
     const parts = tracks.every(t => t.playlist) ? tracks.reduce((n,t) => n+t.parts.length,0) : 0;
     job.totalParts = parts > 1 ? parts : 0;
     job.partCounts = tracks.map((t,i) => job.totalParts && job.ready[i] ? t.parts.length : 0);
     job.sizes = tracks.map((t,i) => job.sizes?.[i] || Number(t.size) || 0);
     job.total = job.sizes.every(n => n > 0) ? job.sizes.reduce((a,b) => a+b,0) : 0;
+    if (req.clip) notify(true);
     await checkSpace(job);
     if (job.totalParts) {
         for (let start = 0; start < tracks.length; start += 4)
@@ -879,9 +889,12 @@ async function prepareOutput(job,signal,tryManifest) {
     return {output,ext,codec};
 }
 async function prepareWithFallback(job,signal) {
+    // Raw cues belong to this attempt. A new window needs a fresh render in
+    // the worker, but only an explicit retry should fetch the tracks again.
+    const extras = {};
     let tryManifest = true;
     for (;;) {
-        try { return await prepareOutput(job,signal,tryManifest); }
+        try { return await prepareOutput(job,signal,tryManifest,extras); }
         catch (error) {
             signal.throwIfAborted();
             const partial = job.plan?.clip && job.plan.clip.strategy !== 'full' && !job.forceFullClip;
@@ -925,21 +938,24 @@ async function processJob(job) {
             await discard(job); jobs.delete(job.id);
         } else {
             const key = error.name === 'QuotaExceededError' ? 'mediaSpace' : error.message;
-            job.error = /^media[A-Z]/.test(key) ? key : 'mediaSourceFailed';
-            job.sourceFailure = error.sourceFailure;
-            job.state = 'failed'; job.expires = Date.now()+retention;
+            const failure = /^media[A-Z]/.test(key) ? key : 'mediaSourceFailed';
             if (job.directory) await remove(job.directory,'output').catch(() => {});
             if (req.youtube || req.files[0]?.playlist && !job.ready.some(Boolean)) {
                 await discard(job);
                 // An explicit retry can read a fresh manifest when no completed track depends on the old plan.
                 job.plan = null; job.sizes = []; job.total = 0;
             }
-            if (!retryable.has(job.error)) {
+            if (!retryable.has(failure)) {
                 await forgetImageRetry(job);
                 await discard(job);
                 job.request = job.plan = null;
             }
             if (job.imageBatch && job.request) job.retryStored = await ImageBatchRetries.remember(job).catch(() => false);
+            // A sidebar can poll while cleanup is pending. Expose the final
+            // state only when both retained bytes and retryability are settled.
+            job.error = failure;
+            job.sourceFailure = error.sourceFailure;
+            job.state = 'failed'; job.expires = Date.now()+retention;
         }
     } finally {
         job.task = null;
@@ -952,7 +968,7 @@ function validateRequest(req) {
     if (!['full','audio','video','ass','mkv','srt'].includes(req?.mode) || !Array.isArray(req.files) || req.files.length > 2) throw new Error('mediaBadFile');
     if (['mkv','ass','srt'].includes(req.mode)) {
         const cid = req.danmaku?.cid || req.subtitles?.cid;
-        if (!/^[1-9]\d{0,18}$/.test(cid) || req.clip || req.youtube || req.imageBatch ||
+        if (!/^[1-9]\d{0,18}$/.test(cid) || (req.clip != null && req.mode !== 'mkv') || req.youtube || req.imageBatch ||
             req.danmaku && (req.mode === 'srt' || req.danmaku.cid !== cid) ||
             req.subtitles && (req.mode === 'ass' || req.subtitles.cid !== cid || !Array.isArray(req.subtitles.ids) ||
                 !req.subtitles.ids.length || req.subtitles.ids.length > (req.mode === 'srt' ? 1 : 32)) ||
@@ -1001,6 +1017,16 @@ function enqueue(job) {
 }
 function sameClip(a,b) {
     return a?.start === b?.start && a?.end === b?.end;
+}
+// The network capture and the player's DASH list refresh independently.
+// Keep the card's new signature if the player still reports the failed URL.
+function retryClipFile({playerSource,...file},previous) {
+    if (!playerSource || playerSource.url === previous.url && file.url !== previous.url) return file;
+    const {url,initRange,indexRange} = playerSource;
+    file.url = MediaSources.address(url);
+    file.backups = file.backups?.filter(backup=>backup !== file.url);
+    if (initRange && indexRange) Object.assign(file,{initRange,indexRange});
+    return file;
 }
 function sameExtras(a,b) {
     return a?.danmaku?.cid === b.danmaku?.cid && a?.subtitles?.cid === b.subtitles?.cid &&
@@ -1229,9 +1255,17 @@ async function command(m) {
         // stream at the same index. The part, video key and chosen tracks match above.
         const refreshPair = req?.mode === 'mkv' && req.files.length === job.request.files.length &&
             req.files.every((file,i)=>file.kind === job.request.files[i].kind);
-        if (req && (!job.ready.some(Boolean) || refreshPair)) {
-            job.request = {...req,destination};
-            job.plan = null; job.sizes = []; job.total = 0;
+        const retained = job.ready.some(Boolean);
+        if (req && (!retained || refreshPair)) {
+            const files = refreshPair && req.clip ? req.files.map((file,i)=>retryClipFile(file,job.request.files[i])) : req.files;
+            job.request = {...req,files,destination};
+            if (retained && req.clip && job.plan?.clip && job.plan.clip.strategy !== 'full') {
+                // Keep the plan and its files together until the replacement
+                // is known. A save-only retry needs no new media requests.
+                job.plan.refreshIndex = job.plan.tracks.some((_,i)=>!job.ready[i]);
+            } else {
+                job.plan = null; job.sizes = []; job.total = 0;
+            }
         } else if (req) Object.assign(job.request,{destination,saveAs:req.saveAs});
         else if (job.error === 'mediaFolderAccess' && m.browserFallback) Object.assign(job.request,{destination:{path:''},saveAs:false});
         return enqueue(job);

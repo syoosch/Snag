@@ -6,6 +6,7 @@ const path = require('node:path');
 const {launch,fixture,intercept,test,until} = require('./lib/harness');
 const {call,click,input,check,checkAllHistory,json,host,panel} = require('./lib/bili-batch');
 const {pictureInfo} = require('./lib/mp4');
+const {verifyClip} = require('./lib/clip-mkv');
 
 const pages = [1,2].map(page=>({page,part:'P'+page,cid:71200+page,duration:12}));
 const video = {bvid:'BV1Danmaku',aid:9090,cid:pages[0].cid,title:'弹幕测试',pages};
@@ -48,7 +49,8 @@ test('B 站可选弹幕、多语言字幕和分 P 批量保存',async t=>{
     const picture = fixture('youtube-picture.m4s'), sound = fixture('youtube-sound.m4s');
     const current = pages[1].cid, binary = 'application/octet-stream';
     const requests = [], media = [], other = [], lookups = [], subtitles = [];
-    let denied = false, missingEnglish = false, emptyComments = false;
+    let denied = false, missingEnglish = false, emptyComments = false, clipping = false, expired = false;
+    const renewed = track(current,30116)+'?token=renewed';
     const h = await host(b,u=>{
         const oid = Number(u.searchParams.get('oid'));
         if (u.hostname==='api.bilibili.com' && u.pathname.startsWith('/x/v2/dm/web/')) {
@@ -58,12 +60,18 @@ test('B 站可选弹幕、多语言字幕和分 P 批量保存',async t=>{
             if (u.pathname.endsWith('/seg.so')) return [binary,emptyComments ? Buffer.from([16,0]) : segment(oid)];
         }
         for (const [i,{cid}] of pages.entries()) {
-            if (u.href===track(cid,30116)) { media.push(u.href); return ['video/mp4',picture]; }
+            if (u.href===track(cid,30116) || u.href===track(cid,30080) || u.href===renewed) {
+                media.push(u.href);
+                return expired && u.href===track(cid,30116) ? ['text/plain','expired',403] : ['video/mp4',picture];
+            }
             if (u.href===track(cid,30280)) { media.push(u.href); return ['audio/mp4',sound]; }
             const index = captions[i].findIndex(item=>u.href==='https:'+item.subtitle_url);
             if (index>=0) {
                 subtitles.push(captions[i][index].id_str);
                 const content = pageLines[i][index];
+                if (clipping) return json({body:index ? [{from:5.74,to:6.39,content:'English line'}] : [
+                    {from:2,to:4.8,content:'区间外'},{from:4.9,to:5.5,content:'跨起点'},
+                    {from:6.62,to:8,content:'跨终点'},{from:8,to:10,content:'区间外'}]});
                 return json({body:index ? [{from:1,to:3,content}] :
                     [{from:1,to:39,content},{from:41,to:44,content:'outside movie'}]});
             }
@@ -216,6 +224,93 @@ test('B 站可选弹幕、多语言字幕和分 P 批量保存',async t=>{
     assert.deepEqual(requests,[]); assert.deepEqual(media.splice(0).sort(),mediaPair);
     assert.ok(other.splice(0).every(path=>path==='/x/web-interface/nav'));
     t.check('仅选中文字幕时，MKV 不含弹幕或未选语言，且不读取对应内容',true);
+
+    clipping = true;
+    const openClip = async ()=>{
+        await p.eval(options+'.closest(".resource").querySelector(".open-clip").click()');
+        await check(p,'$id("clip-dialog").open && !$id("clip-tracks").hidden');
+        assert.ok(await p.eval('!$id("clip-comments").checked && !$id("clip-subtitles").checked'));
+    };
+    await openClip();
+    await input(p,'clip-start','5.34'); await input(p,'clip-end','7.15');
+    await click(p,'clip-comments'); await click(p,'clip-subtitles');
+    await check(p,'$id("clip-languages").children.length===2');
+    await click(p,'clip-all');
+    const clipped = await run(()=>click(p,'clip-save'));
+    assert.match(clipped.filename,/\[00-05\.34_00-07\.15\]\.mkv$/);
+    verifyClip(file(clipped));
+    assert.deepEqual(requests.splice(0),expected(current));
+    assert.deepEqual(subtitles.splice(0).sort(),[zh,en]); media.length = lookups.length = 0;
+    t.check('从 5.34 秒截取实际回退至 5 秒，核对成品中的原始音视频包、跨边界双语字幕和半途弹幕',true);
+
+    expired = true;
+    await openClip();
+    await input(p,'clip-start','5.34'); await input(p,'clip-end','7.15');
+    await click(p,'clip-comments');
+    const interrupted = await run(()=>click(p,'clip-save'),'failed');
+    assert.equal(interrupted.sourceFailure.status,403);
+    assert.equal(interrupted.bytes,sound.length);
+    media.length = 0;
+    // Only the player has a renewed signature. The old card still points at
+    // the expired URL and the first variant in the player's DASH list differs.
+    const refreshed = playback(current);
+    refreshed.data.dash.video[0].baseUrl = renewed;
+    refreshed.data.dash.video.unshift({id:80,baseUrl:track(current,30080),codecs:'avc1',height:1080});
+    await call(page,data=>{window.__playinfo__=data;},refreshed);
+    const retryClip = 'document.querySelector(\'[data-job-id="'+interrupted.id+'"] button\')';
+    await check(p,retryClip+'?.textContent===i18n.retryDownload');
+    await p.eval(retryClip+'.click()');
+    const resumed = await until(()=>call(h,id=>jobViews().find(j=>j.id===id && j.state==='done'),interrupted.id),15000);
+    assert.ok(resumed,JSON.stringify({media,jobs:await h.eval('jobViews()')}));
+    assert.deepEqual(media.splice(0),[renewed]);
+    assert.ok(file(resumed).includes(comment(current)));
+    // A background scan may retain both variants for the next clip. Exercise
+    // that path deliberately and restore the original player manifest.
+    await p.eval('scanVideo(tabId,frames.get(0),generation)');
+    await check(p,'videoSources.some(s=>s.url.includes("30080.m4s"))');
+    await call(page,data=>{window.__playinfo__=data;},playback(current));
+    expired = false;
+    await p.eval('scanVideo(tabId,frames.get(0),generation)');
+    await check(p,'!renderTimer');
+    t.check('从片段卡片重试时使用播放器里同一档的新地址，复用已完成的音轨',true);
+
+    await openClip();
+    await input(p,'clip-start','10');
+    await click(p,'clip-subtitles');
+    await check(p,'$id("clip-languages").children.length===2');
+    await click(p,'clip-all');
+    // Hold real cleanup in flight. During this interval another sidebar can
+    // request a snapshot, even if the final notification has not been sent.
+    await h.eval(`{
+        const original = discard;
+        discard = async (...args)=>{
+            discard = original;
+            await new Promise(resolve=>{ window.finishClipCleanup = resolve; });
+            return original(...args);
+        };
+    }`);
+    const empty = await run(async()=>{
+        await click(p,'clip-save');
+        await check(h,'!!window.finishClipCleanup');
+        const pending = (await h.eval('jobViews()')).find(j=>j.clip?.start===10);
+        await h.eval('finishClipCleanup(); delete window.finishClipCleanup');
+        assert.ok(pending?.bytes>0 && pending.state!=='failed' && !pending.canRetry,JSON.stringify(pending));
+    },'failed');
+    assert.equal(empty.error,'mediaClipNoSubtitles');
+    assert.ok(!empty.canRetry && empty.bytes===0);
+    assert.ok(await call(h,async id=>!(await Array.fromAsync(root.keys())).includes(id),empty.id));
+    await call(p,id=>mediaCommand('clear',{id}),empty.id);
+    await openClip();
+    await input(p,'clip-start','10');
+    await click(p,'clip-comments');
+    const none = await run(()=>click(p,'clip-save'),'failed');
+    assert.equal(none.error,'mediaClipNoDanmaku');
+    assert.ok(!none.canRetry && none.bytes===0);
+    assert.ok(await call(h,async id=>!(await Array.fromAsync(root.keys())).includes(id),none.id));
+    await call(p,id=>mediaCommand('clear',{id}),none.id);
+    requests.length = subtitles.length = media.length = lookups.length = 0;
+    clipping = false;
+    t.check('选中轨道在片段内没有内容时给出单独提示，不写空轨道或保留临时文件',true);
 
     const batch = ({ass,comments,languages})=>run(async()=>{
         await click(p,'bili-entry');

@@ -129,7 +129,9 @@ test('截取片段菜单、区间校验及网页取时',async t=>{
         else first=style;
     }
     await p.click(points[2].x,points[2].y);
-    assert.ok(await p.eval('$id("clip-dialog").open && !$id("clip-mode-label").hidden && !!$id("clip-precision").textContent && !!$id("clip-traffic").textContent'));
+    assert.ok(await p.eval('$id("clip-dialog").open && !$id("clip-mode-label").hidden && $id("clip-error").hidden'));
+    assert.deepEqual(await p.eval('Array.from(document.querySelectorAll("#clip-dialog p:not([hidden])"),n=>n.id)'),['clip-source']);
+    assert.ok(await p.eval('["clip-start","clip-end"].every(id=>$id(id).getAttribute("aria-describedby")==="clip-error")'));
     t.check('三个下载选项悬停时的圆角、背景和尺寸一致，点击截取片段可打开对话框',true);
     await input(p,'clip-end','0.1'); await input(p,'clip-mode','video','change');
     for (const width of [280,320,460]) {

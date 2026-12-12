@@ -5,6 +5,11 @@ const ClipPanel = (() => {
     const control = name => document.getElementById('clip-'+name);
     const inspected = new WeakMap();
     let session;
+    const picker = BiliTracks.makePicker('clip',invalid=>{
+        if (!session || !dialog.open) return;
+        session.needsLanguage = invalid;
+        validate(session.touched);
+    });
 
     function playlist(track) { return isM3U8(track.record) || isMPD(track.record); }
     function frameOf(group,track) { return frames.get(group.point?.frameId ?? track.record.frameId); }
@@ -82,7 +87,8 @@ const ClipPanel = (() => {
     function liveGroup() {
         if (!session || session.generation!==generation || !session.row.node.isConnected) return;
         const group = session.row.group;
-        if (group.key===session.groupKey && choice(group)?.key===session.trackKey && available(group,choice(group))) return group;
+        if (group.key===session.groupKey && group.biliId===session.cid && choice(group)?.key===session.trackKey &&
+            available(group,choice(group)) && (!session.withTracks || danmakuAvailable(group))) return group;
     }
     function validate(show = true) {
         const group = liveGroup();
@@ -92,8 +98,11 @@ const ClipPanel = (() => {
         error.textContent = show && result.error ? i18n(result.error) : '';
         error.hidden = !error.textContent;
         for (const side of ['start','end']) control(side).setAttribute('aria-invalid',String(show && result.field===side));
-        control('save').disabled = !result.clip;
-        return result.clip;
+        const withTracks = session?.withTracks && control('mode').value==='full';
+        control('tracks').hidden = !withTracks;
+        control('format').hidden = !(control('comments').checked || control('subtitles').checked);
+        control('save').disabled = !result.clip || !!(withTracks && session.needsLanguage);
+        return control('save').disabled ? null : result.clip;
     }
     function open(row) {
         const group = row.group, track = choice(group);
@@ -102,7 +111,8 @@ const ClipPanel = (() => {
         const total = seconds && MediaClip.clock(Math.floor(seconds*1000)/1000);
         const video = group.kind==='video';
         const missingAudio = usesSeparateAudio(group,track) && !defaultAudioTrack(group);
-        session = {row,generation,groupKey:group.key,trackKey:track.key};
+        session = {row,generation,groupKey:group.key,trackKey:track.key,cid:group.biliId,touched:false,
+            withTracks:danmakuAvailable(group) && !playlist(track) && !track.segments && !missingAudio};
         control('source').textContent = [title(group,track.record),track.label,total].filter(Boolean).join(' · ');
         control('start').value=''; control('end').value='';
         control('end').placeholder = total || i18n.mediaClipToEnd;
@@ -111,15 +121,13 @@ const ClipPanel = (() => {
         mode.querySelector('[value="audio"]').disabled = !!missingAudio;
         mode.value = video ? missingAudio ? 'video' : 'full' : 'audio';
         control('mode-label').hidden = !video;
-        control('precision').textContent = video ? i18n.mediaClipPrecision : i18n.mediaClipAudioPrecision;
-        control('traffic').textContent = playlist(track) || track.segments?.manifests?.length ?
-            i18n.mediaClipTrafficPlan : i18n.mediaClipTrafficFile;
         const point = group.point, frame = frameOf(group,track);
         const linked = point?.player && point.loaded && frame?.ready && frame.serial===point.serial;
         for (const button of dialog.querySelectorAll('.clip-current')) {
             button.hidden = !linked;
             button.setAttribute('aria-label',i18n(button.dataset.field==='start' ? 'mediaClipStartCurrent' : 'mediaClipEndCurrent'));
         }
+        if (session.withTracks) picker.begin(row);
         validate(false);
         dialog.showModal();
     }
@@ -135,25 +143,35 @@ const ClipPanel = (() => {
             return;
         }
         control(button.dataset.field).value = MediaClip.clock(Math.floor(reply.time*1000)/1000);
+        session.touched = true;
         validate();
     };
-    control('form').oninput = ()=>validate();
+    control('form').oninput = event=>{
+        if (event.target.matches('.clip-fields input')) session.touched = true;
+        validate(session.touched);
+    };
+    control('mode').onchange = ()=>validate(session.touched);
     control('cancel').onclick = ()=>dialog.close();
     control('form').onsubmit = event=>{
         event.preventDefault();
         const clip=validate(), group=liveGroup(), mode=control('mode').value;
         if (!clip || !group) return;
+        const extras = !control('tracks').hidden && picker.options();
         dialog.close();
-        startMedia(group,mode,null,undefined,undefined,clip).catch(error=>say(error.message));
+        startMedia(group,extras ? 'mkv' : mode,null,undefined,undefined,clip,extras).catch(error=>say(error.message));
     };
     dialog.addEventListener('close',()=>{
         if (dialog.open) return;
         const toggle = session?.row.node.querySelector('.download-modes summary');
+        picker.close();
         session = null;
         const active = document.activeElement;
         if (toggle?.isConnected && !document.querySelector('dialog[open]') &&
             (active===document.body || !active || dialog.contains(active) || toggle.closest('.download-modes').contains(active)))
             toggle.focus({preventScroll:true});
     });
-    return {available,duration,open,inspect};
+    function closeBili(row) {
+        if (dialog.open && session?.withTracks && (!row || session.row===row)) dialog.close();
+    }
+    return {available,duration,open,inspect,closeBili};
 })();

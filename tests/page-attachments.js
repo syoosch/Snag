@@ -91,6 +91,8 @@ test('文件分类的网页附件预选、抓取文件和混合批量保存', as
     await count(11);
     await p.eval(filter+'.click()');
     await check(p,'!$id("batch").hidden && $id("cards").children.length===11 && $id("select-all").indeterminate');
+    assert.ok(await p.eval(`[...document.querySelectorAll('#cards .select-resource')].every(label=>
+        getComputedStyle(label).borderWidth==='0px' && label.offsetWidth>=24)`),'plain file checkboxes retain a full click target without a second border');
     const titles=await names();
     assert.deepEqual(titles,['Lecture slides','Essay brief','Morning worksheet','Afternoon worksheet','Exercise archive',
         'Reading guide','Restricted notes','Expired session','Extra handout','Lab data','standalone.pdf'],

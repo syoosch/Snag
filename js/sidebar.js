@@ -927,7 +927,7 @@ function updateRow(row, group) {
     const modes = node.querySelector(".download-modes");
     const outcome = outcomes.get(track.key);
     const changing = !!tierRequests.get(group.key)?.pending;
-    button.disabled = changing || !!outcome?.pending || jobs.some(job => (!separateJob(job) || job.mode === 'mkv') && activeJob(job));
+    button.disabled = changing || !!outcome?.pending || jobs.some(job => !job.clip && (!separateJob(job) || job.mode === 'mkv') && activeJob(job));
     const canClip = ClipPanel.available(group,track);
     if (!canClip && group.kind==='audio') ClipPanel.inspect(row);
     modes.querySelector('.open-clip').hidden = !canClip;

@@ -60,9 +60,12 @@ test('B 站字幕与弹幕选择、窄宽侧栏和分 P 切换',async t=>{
         [count,count===2,count===1,count===0,true]);
     await open();
     await check(p,'document.activeElement===$id("tracks-comments")');
+    assert.equal(await p.eval('getComputedStyle(document.activeElement).outlineStyle'),'none');
     assert.ok(await p.eval('!$id("tracks-hint") && '+allHidden));
     await key(' ',32); await key('Tab',9);
     await check(p,'$id("tracks-comments").checked && document.activeElement===$id("tracks-ass")');
+    await key('Tab',9);
+    await check(p,'document.activeElement===$id("tracks-subtitles") && getComputedStyle(document.activeElement.nextElementSibling).textDecorationLine.includes("underline")');
     await key('Escape',27);
     await check(p,'!$id("tracks-dialog").open && document.activeElement===trackButton() && !trackButton().hasAttribute("data-active")');
     t.check('空格、Tab 与 Esc 可用，取消不应用草稿并恢复焦点',true);
@@ -128,6 +131,33 @@ test('B 站字幕与弹幕选择、窄宽侧栏和分 P 切换',async t=>{
     await check(p,'$id("tracks-languages").children.length===2'); await checkLanguages(1);
     await click(p,'tracks-cancel');
     t.check('多语言全选与单项联动，刷新保留草稿，取消后恢复已应用的语言和弹幕',true);
+    const clip=async()=>{
+        await p.eval('trackButton().closest(".resource").querySelector(".open-clip").click()');
+        await check(p,'$id("clip-dialog").open && !$id("clip-tracks").hidden');
+        await input(p,'clip-start','5.34');
+    };
+    for (const [width,theme] of [[320,'dark'],[580,'light']]) {
+        await p.send('Emulation.setDeviceMetricsOverride',{width,height:630,mobile:false,deviceScaleFactor:1});
+        await p.send('Emulation.setEmulatedMedia',{features:[{name:'prefers-color-scheme',value:theme}]});
+        await clip();
+        assert.ok(await p.eval('$id("clip-format").hidden && !$id("clip-save").disabled'));
+        await click(p,'clip-subtitles');
+        await check(p,'$id("clip-languages").children.length===2 && !$id("clip-format").hidden');
+        await click(p,'clip-all'); await click(p,'clip-all');
+        assert.ok(await p.eval('$id("clip-save").disabled && !$id("clip-notice").hidden'));
+        for (const mode of ['audio','video']) {
+            await input(p,'clip-mode',mode,'change');
+            assert.ok(await p.eval('$id("clip-tracks").hidden && !$id("clip-save").disabled'));
+        }
+        await input(p,'clip-mode','full','change');
+        assert.ok(await p.eval('!$id("clip-tracks").hidden && $id("clip-save").disabled'));
+        await click(p,'clip-all'); await click(p,'clip-comments');
+        await check(p,'!$id("clip-save").disabled && $id("clip-dialog").scrollWidth<=$id("clip-dialog").clientWidth');
+        await click(p,'clip-cancel');
+    }
+    await open(); await check(p,'$id("tracks-languages").children.length===2'); await checkLanguages(1);
+    await click(p,'tracks-cancel');
+    t.check('片段设置与整片互不影响，窄宽侧栏下切换输出模式不误用隐藏的轨道选项',true);
     await p.eval('window.testSubtitles=()=>new Promise(resolve=>window.replyLater=resolve)');
     await open(); await check(p,'!!window.replyLater');
     assert.ok(await p.eval(allHidden));
@@ -141,11 +171,46 @@ test('B 站字幕与弹幕选择、窄宽侧栏和分 P 切换',async t=>{
     assert.ok(await until(()=>p.eval('!trackButton().hasAttribute("data-active")')));
     assert.deepEqual(p.errors,[]);
     t.check('切 P 时关闭面板并清空设置，迟到的上一集语言列表不会覆盖新集',true);
+    await p.eval('window.replyLater=null');
+    await clip(); await click(p,'clip-subtitles'); await check(p,'!!window.replyLater && $id("clip-save").disabled');
+    await visit(1);
+    await check(p,'currentVideo?.cid==="73101" && !$id("clip-dialog").open && !!trackButton()');
+    await p.eval('window.replyLater([{id:"5",lang:"en",title:"Previous"}])');
+    await clip(); assert.ok(await p.eval('!$id("clip-subtitles").checked && !$id("clip-languages").children.length'));
+    await click(p,'clip-cancel');
+    await visit(2); await check(p,'currentVideo?.cid==="73102" && !!trackButton()');
+    t.check('片段选字幕尚未返回时换集，关闭旧窗口并忽略上一集的结果',true);
+
+    for (const [prefix,show] of [['clip',clip],['tracks',open]]) {
+        await show();
+        // Autoplay changed the player, without navigating or replacing the video element.
+        await page.eval('window.player={getVideoInfo:()=>({cid:73101,p:1})};true');
+        await p.eval('say()');
+        await click(p,prefix+'-subtitles');
+        await check(p,'!$id("'+prefix+'-dialog").open');
+        const status=await p.eval('$id("status").textContent');
+        t.check(prefix+' 查询字幕时发现播放器已换集，关闭后仍提示重新选择',status===await p.eval('i18n.mediaDanmakuChanged'),{status});
+        await page.eval('delete window.player');
+        await p.eval('resolveVideo(true)');
+        await check(p,'currentVideo?.cid==="73102" && !!trackButton()');
+    }
+    await clip();
+    await p.eval(`say();window.originalReader=readBiliPlayer;
+        readBiliPlayer=()=>new Promise(resolve=>{readBiliPlayer=originalReader;window.replyPlayer=resolve});
+        $id("clip-subtitles").click()`);
+    await click(p,'clip-cancel');
+    await open();
+    await p.eval('replyPlayer({page:sourcePageUrl,liveCid:"73101"})');
+    t.check('取消后迟到的换集结果不关闭新弹窗，也不误报',await p.eval('$id("tracks-dialog").open && !$id("status").textContent'));
+    await click(p,'tracks-cancel');
+    await check(p,'currentVideo?.cid==="73102" && !!trackButton()');
 
     await p.eval('window.previews=[];window.testSubtitles=async ({request})=>{'+
         'previews.push(request.batchItem.cid);return [{id:"12",lang:"zh-CN",title:"简体中文"},{id:"13",lang:"en",title:"English"}]}');
     await click(p,'bili-entry');
     await check(p,'$id("bili-rows").children.length===2');
+    assert.equal(await p.eval('getComputedStyle($id("bili-back")).outlineStyle'),'none');
+    t.check('选集返回按钮和弹幕复选框无外框，键盘聚焦时标出文字',true);
     await click(p,'bili-all'); await click(p,'bili-adjust');
     assert.ok(await p.eval('!$id("bili-comments").checked && !$id("bili-subtitles").checked'));
     await click(p,'bili-comments'); await click(p,'bili-subtitles');

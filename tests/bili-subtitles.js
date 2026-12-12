@@ -5,6 +5,13 @@ const {test} = require('node:test');
 require('../js/bili-subtitles');
 
 const {list,read} = BiliSubtitles;
+test('片段字幕按实际关键帧起点平移，保留两端相交的对白',()=>{
+    const cues = [[0,58000],[57000,59000],[61500,62000],[89000,93000],[90000,92000]]
+        .map(([start,end],i)=>({start,end,text:'line '+i}));
+    assert.equal(BiliSubtitles.render(cues,32,58),'\uFEFF1\r\n00:00:00,000 --> 00:00:01,000\r\nline 1\r\n\r\n'+
+        '2\r\n00:00:03,500 --> 00:00:04,000\r\nline 2\r\n\r\n3\r\n00:00:31,000 --> 00:00:32,000\r\nline 3\r\n\r\n');
+    assert.throws(()=>BiliSubtitles.render(cues,2,64),/mediaClipNoSubtitles/);
+});
 const source = {cid:'12345',aid:67890,bvid:'BV1Subtitle'};
 const chinese = {id:13643112644608000,id_str:'13643112644608002',lan:'zh-Hans',lan_doc:'中文（简体）',
     subtitle_url:'//i0.hdslb.com/bfs/subtitle/a.json?auth_key=private',type:0};

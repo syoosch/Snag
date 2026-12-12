@@ -53,6 +53,18 @@ async function indexedTrack(track,signal) {
     });
 }
 
+// A refreshed URL can point at a different representation. Compare the
+// resource, version and actual byte ranges before reusing a partial input.
+function sameIndexedInput(previous,next,i) {
+    if (next.clip.strategy !== previous.clip.strategy || next.clip.offsets[i] !== previous.clip.offsets[i]) return false;
+    const a = previous.tracks[i], b = next.tracks[i];
+    if (!a.indexedTotal || a.indexedTotal !== b.indexedTotal || a.indexedETag !== b.indexedETag) return false;
+    if (a.url !== b.url && (!a.indexedETag || a.indexedETag.startsWith('W/') ||
+        MediaSources.contentPath(a.url) !== MediaSources.contentPath(b.url))) return false;
+    return a.parts.length === b.parts.length && a.parts.every(({range,duration},j) =>
+        duration === b.parts[j].duration && range.offset === b.parts[j].range.offset && range.length === b.parts[j].range.length);
+}
+
 async function indexedClipPlan(plan,clip,signal,options) {
     if (!clip || plan.clip?.strategy !== 'full' ||
         !plan.tracks.length || !plan.tracks.every(t=>t.indexRange && t.initRange)) return;

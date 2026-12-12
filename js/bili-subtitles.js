@@ -102,14 +102,18 @@ globalThis.BiliSubtitles = (() => {
     }
     // Only the mux worker knows the downloaded video's duration. Keep the
     // original millisecond timestamps until a track is actually serialized.
-    function render(cues,duration = Infinity) {
+    function render(cues,duration = Infinity,begin) {
         if (!(duration > 0)) throw failed();
+        const origin = Math.round((begin ?? 0)*1000);
         const limit = Math.floor(duration*1000+1e-7), blocks = [];
         for (const {start,end,text} of cues) {
-            if (start >= limit) break;
-            blocks.push((blocks.length+1)+'\r\n'+timestamp(start)+' --> '+timestamp(Math.min(end,limit))+
+            if (start >= origin+limit) break;
+            const from = Math.max(start-origin,0), to = Math.min(end-origin,limit);
+            if (from >= to) continue;
+            blocks.push((blocks.length+1)+'\r\n'+timestamp(from)+' --> '+timestamp(to)+
                 '\r\n'+text+'\r\n\r\n');
         }
+        if (!blocks.length && begin != null) throw new Error('mediaClipNoSubtitles');
         if (!blocks.length) throw unavailable();
         return '\uFEFF'+blocks.join('');
     }

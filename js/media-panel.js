@@ -193,7 +193,12 @@ async function startMedia(group,mode = 'full',retryJob,destination,replacesFileI
     const tracks = pair && mode === 'audio' ? [sound] : pair && (mode === 'full' || mode === 'mkv') ? [track,sound] : [track];
     const page = comments ? await BiliTracks.verify(group) : group.biliId ? await chrome.tabs.get(id) : null;
     const files = tracks.map(t => mediaFile(t,group,page));
+    // Only the job knows which signature failed. Supply the verified player's
+    // candidate for this exact rendition alongside the card's own address.
+    const refreshed = retryJob && clip && comments ? SnagBili.tracks(page.dash) : [];
     if (clip) for (const [i,t] of tracks.entries()) {
+        const fresh = refreshed.find(s=>s.kind === t.kind && SnagBili.representation(s.url)?.identity === t.key);
+        if (fresh) files[i].playerSource = {url:fresh.url,indexRange:fresh.indexRange,initRange:fresh.initRange};
         if (t.indexRange && t.initRange) {
             files[i].indexRange = t.indexRange;
             files[i].initRange = t.initRange;

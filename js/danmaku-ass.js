@@ -64,7 +64,7 @@ globalThis.DanmakuASS = (() => {
     function displayable(row) {
         return [1,2,3,4,5,6].includes(row?.mode) && Number.isFinite(row.time) && row.time >= 0 && !!plainText(row.text);
     }
-    function render(rows,{duration,width,height} = {}) {
+    function render(rows,{duration,begin=0,width,height} = {}) {
         // Scale fonts against the short edge for both vertical and horizontal video.
         const ratio = width > 0 && height > 0 && Number.isFinite(width/height) ?
             Math.max(1/3,Math.min(3,width/height)) : 16/9;
@@ -77,7 +77,7 @@ globalThis.DanmakuASS = (() => {
         const speed = Math.round(w/620); // pixels per centisecond
         for (const row of rows) {
             if (![1,2,3,4,5,6].includes(row?.mode) || !Number.isFinite(row.time) || row.time < 0) continue;
-            const start = Math.round(row.time/10);
+            const start = Math.round((row.time-begin*1000)/10);
             if (start >= limit) break;
             const text = plainText(row.text);
             if (!text) continue;
@@ -92,18 +92,20 @@ globalThis.DanmakuASS = (() => {
             }
             const length = Math.ceil(units*size)+8;
             const end = Math.min(limit,start+(direction ? Math.ceil((w+length)/speed) : 420));
+            if (end <= 0) continue;
             const next = start+Math.max(135,Math.ceil((length+28)/speed));
             const y = place(strips,Math.ceil((size+12)/8),{start,end,direction,next},row.mode === 4);
             if (y === undefined) continue;
             let position;
             if (direction) {
                 const x = direction < 0 ? w : 0;
-                // Preserve speed when playback ends mid-flight.
+                // Keep in-flight comments at their original position on both boundaries.
+                const from = x+direction*speed*Math.max(0,-start);
                 const to = x+direction*speed*(end-start);
-                position = (direction < 0 ? '\\an7' : '\\an9')+'\\move('+[x,y,to,y].join(',')+')';
+                position = (direction < 0 ? '\\an7' : '\\an9')+'\\move('+[from,y,to,y].join(',')+')';
             } else position = '\\an8\\pos('+Math.round(w/2)+','+y+')';
             const tags = position+'\\fs'+size+scale+colorTag(row.color);
-            lines.push('Dialogue: 0,'+timestamp(start)+','+timestamp(end)+',Danmaku,,0,0,0,,{'+tags+'}'+text);
+            lines.push('Dialogue: 0,'+timestamp(Math.max(0,start))+','+timestamp(end)+',Danmaku,,0,0,0,,{'+tags+'}'+text);
         }
         return {text:lines.join('\r\n')+'\r\n',count:lines.length-1};
     }

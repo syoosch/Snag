@@ -52,6 +52,8 @@ test('响应式正文图、跨域补抓与动态背景',async t=>{
     assert.ok(!await browser.sw.eval('(cacheData['+id+'] || []).some(r=>r.url.endsWith("motion.gif"))'));
     await browser.sw.eval('chrome.storage.sync.set({enable:true})');await check(browser.sw,'G.enable');
     let p=await panel(browser,id,remote,320);
+    // The sidebar can finish loading before the page reports its first image list.
+    await check(p,'!$id("rescan").disabled');
     await click(p,'rescan');await check(p,'scanLabel==="sideScanned"');
     const byName=name=>'groups.find(g=>g.imageTitle==='+JSON.stringify(name)+')';
     const names=()=>p.eval('Array.from($id("cards").children,c=>c.querySelector("h3").textContent)');
