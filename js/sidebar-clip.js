@@ -110,7 +110,8 @@ const ClipPanel = (() => {
         const seconds = duration(group,track);
         const total = seconds && MediaClip.clock(Math.floor(seconds*1000)/1000);
         const video = group.kind==='video';
-        const missingAudio = usesSeparateAudio(group,track) && !defaultAudioTrack(group);
+        const gif = mainDownloadMode(group,track) === 'gif';
+        const missingAudio = gif || usesSeparateAudio(group,track) && !defaultAudioTrack(group);
         session = {row,generation,groupKey:group.key,trackKey:track.key,cid:group.biliId,touched:false,
             withTracks:danmakuAvailable(group) && !playlist(track) && !track.segments && !missingAudio};
         control('source').textContent = [title(group,track.record),track.label,total].filter(Boolean).join(' · ');
@@ -120,7 +121,7 @@ const ClipPanel = (() => {
         mode.querySelector('[value="full"]').disabled = !!missingAudio;
         mode.querySelector('[value="audio"]').disabled = !!missingAudio;
         mode.value = video ? missingAudio ? 'video' : 'full' : 'audio';
-        control('mode-label').hidden = !video;
+        control('mode-label').hidden = !video || gif;
         const point = group.point, frame = frameOf(group,track);
         const linked = point?.player && point.loaded && frame?.ready && frame.serial===point.serial;
         for (const button of dialog.querySelectorAll('.clip-current')) {

@@ -394,6 +394,27 @@
       }
     }
   },
+  "mediaDownloadGif": {
+    "message": "GIF indir"
+  },
+  "mediaOriginalMp4": {
+    "message": "Orijinal MP4’ü kaydet"
+  },
+  "mediaClipMp4": {
+    "message": "MP4’ü kırp"
+  },
+  "mediaConvertingGif": {
+    "message": "GIF’e dönüştürülüyor"
+  },
+  "mediaMp4Size": {
+    "message": "MP4 boyutu"
+  },
+  "mediaXGif": {
+    "message": "X GIF’i"
+  },
+  "mediaGifFailed": {
+    "message": "GIF’e dönüştürülemedi. İndirme menüsünden orijinal MP4’ü kaydedebilirsiniz."
+  },
   "mediaDownloadVideo": {
     "message": "Download video"
   },

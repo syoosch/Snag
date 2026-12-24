@@ -394,6 +394,27 @@
       }
     }
   },
+  "mediaDownloadGif": {
+    "message": "Скачать GIF"
+  },
+  "mediaOriginalMp4": {
+    "message": "Сохранить исходный MP4"
+  },
+  "mediaClipMp4": {
+    "message": "Обрезать MP4"
+  },
+  "mediaConvertingGif": {
+    "message": "Преобразование в GIF"
+  },
+  "mediaMp4Size": {
+    "message": "Размер MP4"
+  },
+  "mediaXGif": {
+    "message": "GIF из X"
+  },
+  "mediaGifFailed": {
+    "message": "Не удалось создать GIF. Исходный MP4 можно сохранить через меню скачивания."
+  },
   "mediaDownloadVideo": {
     "message": "Download video"
   },

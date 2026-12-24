@@ -154,6 +154,30 @@ function clipWindow(core,inputs,clip,mode,quality,audioOnly) {
             duration:end!=null ? end-begin : 0,tolerance:Math.max(0.35,picture?.fps ? 3/picture.fps : 0)}};
 }
 
+function encodeGif(core,output) {
+    const input = inspect(core,'/input0');
+    if (!input.video) throw new Error('mediaGifFailed');
+    // Read the seekable MP4 twice. A split feeding palettegen and paletteuse
+    // in a single pass can queue every decoded frame in the Wasm heap.
+    const run = (...args) => {
+        core.reset();
+        if (core.exec('-hide_banner','-nostats','-xerror','-protocol_whitelist','file','-i','/input0',...args) !== 0)
+            throw new Error('mediaGifFailed');
+    };
+    // Keep the original dimensions and timestamps. Browsers can stretch GIF
+    // delays below two centiseconds, so reduce very high frame rates.
+    const rate = input.fps > 50 ? 'fps=30,' : '';
+    run('-map','0:V:0','-vf',rate+'palettegen','-frames:v','1','-update','1','/palette.png');
+    run('-protocol_whitelist','file','-i','/palette.png','-filter_complex',
+        '[0:V:0]'+rate+'format=bgra[frames];[frames][1:v]paletteuse=dither=sierra2_4a:diff_mode=rectangle[out]',
+        '-map','[out]','-an','-fps_mode','vfr','-enc_time_base','1:100','-loop','0','-f','gif','/output');
+    output.flush();
+    const header = new Uint8Array(6);
+    output.read(header,{at:0});
+    if (SnagFormat.imageMime(header) !== 'image/gif') throw new Error('mediaGifFailed');
+    return {ext:'gif'};
+}
+
 async function convert({inputs, output, mode, paired, expected, clip, audioOnly, comments, danmaku, subtitles = []}) {
     const handles = [];
     try {
@@ -173,6 +197,7 @@ async function convert({inputs, output, mode, paired, expected, clip, audioOnly,
             handles.push(handle);
             mountDiskFile(core.FS,i < inputs.length ? '/input' + i : '/output',handle,i === inputs.length);
         }
+        if (mode === 'gif') return encodeGif(core,handles.at(-1));
         const flags = ['-hide_banner','-nostats'];
         const window = clip && clipWindow(core,inputs,clip,mode,expected,audioOnly);
         const args = window ? window.args : inputs.flatMap((_,i)=>['-protocol_whitelist','file','-i','/input'+i]);

@@ -71,6 +71,21 @@ globalThis.SnagFormat = (() => {
         const ext = extension(record);
         return attachmentTypes.has(ext) ? ext : '';
     }
+    // X serves animated GIFs as MP4s. A muted or looping video on its own is
+    // not evidence of a GIF. Only match the dedicated media and poster paths.
+    function xGifId(value,poster = false) {
+        if (typeof value !== 'string' || !value.includes('/tweet_video')) return;
+        let url;
+        try { url = new URL(value); } catch { return; }
+        if (url.username || url.password) return;
+        if (poster) {
+            if (url.origin === 'https://pbs.twimg.com')
+                return /^\/tweet_video_thumb\/([\w-]{1,64})(?:\.(?:jpg|jpeg|png|webp))?$/.exec(url.pathname)?.[1];
+            return;
+        }
+        if (url.origin === 'https://video.twimg.com' || url.origin === 'https://pbs.twimg.com')
+            return /^\/tweet_video\/([\w-]{1,64})\.mp4$/.exec(url.pathname)?.[1];
+    }
     function segmentSample(url,type,fetched) {
         const mime = (type || '').split(';')[0].trim().toLowerCase();
         const path = url.split(/[?#]/,1)[0];
@@ -196,5 +211,5 @@ globalThis.SnagFormat = (() => {
         const bytes = data.subarray(0,probeLimit);
         return mp4Codec(bytes) || tsCodec(bytes);
     }
-    return {codec,extension,attachmentExtension,attachmentMime:ext => attachmentTypes.get(ext),imageMime,segmentSample,rememberTransfer,probeLimit,probeCodec};
+    return {codec,extension,attachmentExtension,attachmentMime:ext => attachmentTypes.get(ext),imageMime,xGifId,segmentSample,rememberTransfer,probeLimit,probeCodec};
 })();

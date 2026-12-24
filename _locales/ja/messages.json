@@ -394,6 +394,27 @@
       }
     }
   },
+  "mediaDownloadGif": {
+    "message": "GIF を保存"
+  },
+  "mediaOriginalMp4": {
+    "message": "元の MP4 を保存"
+  },
+  "mediaClipMp4": {
+    "message": "MP4 を切り抜く"
+  },
+  "mediaConvertingGif": {
+    "message": "GIF に変換中"
+  },
+  "mediaMp4Size": {
+    "message": "元の MP4 のサイズ"
+  },
+  "mediaXGif": {
+    "message": "X の GIF"
+  },
+  "mediaGifFailed": {
+    "message": "GIF に変換できませんでした。ダウンロードメニューから元の MP4 を保存できます。"
+  },
   "mediaDownloadVideo": {
     "message": "Download video"
   },

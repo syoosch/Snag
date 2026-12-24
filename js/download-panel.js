@@ -179,7 +179,9 @@
             const execute = async () => {
                 btn.setAttribute('aria-busy','true');
                 text(message,'');
-                try {await run();await refresh();}
+                // Cancelling a folder prompt leaves the failed job unchanged.
+                // Release the retry button without waiting for a history round trip.
+                try {if (await run() !== false) await refresh();}
                 catch (error) {
                     text(message,i18n[error.message] || error.message || i18n.downloadPanelUnavailable);
                     await refresh();

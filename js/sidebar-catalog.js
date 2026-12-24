@@ -24,7 +24,7 @@ function isPageAttachment(group) {
 }
 
 function sidebarGroups(records, frames, pickedKey, currentVideo, route, sources = [], streams = new Map()) {
-    const byAddress = new Map(), byRendition = new Map();
+    const byAddress = new Map(), byRendition = new Map(), byGif = new Map();
     const metadata = new Map();
     let partGroup;
     for (const source of sources) {
@@ -45,6 +45,9 @@ function sidebarGroups(records, frames, pickedKey, currentVideo, route, sources 
             const watch = frame.watch;
             const item = watch && !element.ad && element.id === watch.id && element.youtubeId === watch.videoId ?
                 {...element,sources:[...element.sources,...watch.sources],menuQualities:[...new Set([...(element.menuQualities || []),...watch.qualities])]} : element;
+            // For blob players, join the poster to a captured MP4 by exact ID.
+            // Do not synthesize a download URL from a thumbnail.
+            if (item.xGif) index(byGif,item.xGif,{item});
             for (const source of item.sources) {
                 const url = resourceAddress(source.url);
                 if (!url) continue;
@@ -72,7 +75,8 @@ function sidebarGroups(records, frames, pickedKey, currentVideo, route, sources 
         if (representation && onMainPage && currentVideo && representation.cid !== currentVideo.cid) continue;
         // Keep unassigned queue tracks in the existing fragments drawer until the player identifies its part.
         const unassigned = representation && onMainPage && route?.list && !currentVideo;
-        const candidates = unassigned ? [] : byAddress.get(url) || byRendition.get(representation?.identity) || [];
+        const candidates = unassigned ? [] : byAddress.get(url) || byRendition.get(representation?.identity) ||
+            byGif.get(SnagFormat.xGifId(url)) || [];
         if (route && onMainPage && !candidates.length && !(representation && currentVideo?.cid === representation.cid)) {
             const capturedOn = SnagBili.route(record.webUrl);
             if (capturedOn && capturedOn.key !== route.key) continue;

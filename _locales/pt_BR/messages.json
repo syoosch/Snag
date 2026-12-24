@@ -394,6 +394,27 @@
       }
     }
   },
+  "mediaDownloadGif": {
+    "message": "Baixar GIF"
+  },
+  "mediaOriginalMp4": {
+    "message": "Salvar MP4 original"
+  },
+  "mediaClipMp4": {
+    "message": "Recortar MP4"
+  },
+  "mediaConvertingGif": {
+    "message": "Convertendo para GIF"
+  },
+  "mediaMp4Size": {
+    "message": "Tamanho do MP4"
+  },
+  "mediaXGif": {
+    "message": "GIF do X"
+  },
+  "mediaGifFailed": {
+    "message": "Falha na conversão para GIF. Você pode salvar o MP4 original pelo menu de download."
+  },
   "mediaDownloadVideo": {
     "message": "Download video"
   },

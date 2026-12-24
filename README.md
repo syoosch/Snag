@@ -6,10 +6,12 @@
 </picture>
 
 <p align="center">
-  <strong><a href="https://github.com/syoosch/Snag/releases/download/v1.3.0/snag-1.3.0.zip">下载 Snag 1.3.0</a></strong> · <a href="#安装">安装</a> · <a href="docs/usage.md">使用指南</a> · <a href="CHANGELOG.md">更新记录</a>
+  <strong><a href="https://github.com/syoosch/Snag/releases/download/v1.3.1/snag-1.3.1.zip">下载 Snag 1.3.1</a></strong> · <a href="#安装">安装</a> · <a href="docs/usage.md">使用指南</a> · <a href="CHANGELOG.md">更新记录</a>
 </p>
 
 **Snag** 是桌面版 Edge 和 Chrome 的侧栏扩展，可以预览和保存网页上的视频、音频、图片和附件。遇到多个播放器，点 **去网页上选**，再点你正在看的视频。
+
+想[保存 X 动图](docs/usage.md#保存-x-动图)，先在网页上播放动图，再打开 **视频**，在「X 动图」卡片上点 **下载 GIF**。要保留原文件，点旁边的 **▾**，选 **保存原 MP4**。
 
 ## 截取一段视频，或从合集中挑几集
 
@@ -56,7 +58,7 @@
 
 ## 隐私与开源
 
-Snag 从正在浏览的网站和媒体服务器获取文件。音画合并、片段截取与字幕封装在本机完成。可选的外部下载器和消息转发默认关闭。[联网、权限与临时文件说明](lib/third-party-libraries.md)
+Snag 从正在浏览的网站和媒体服务器获取文件。音画合并、片段截取、字幕封装和 GIF 转换都在本机完成。可选的外部下载器和消息转发默认关闭。[联网、权限与临时文件说明](lib/third-party-libraries.md)
 
 Snag 基于 xifangczy 的[猫抓 2.7.4](https://github.com/xifangczy/cat-catch/tree/2.7.4) 开发，沿用 [GPL-3.0](LICENSE) 许可证。感谢 xifangczy、Momo707577045 和上游贡献者。
 

@@ -3,6 +3,7 @@
     if (globalThis.__snagSidebarPage === chrome.runtime.onConnect) return;
     globalThis.__snagSidebarPage = chrome.runtime.onConnect;
     const mediaSelector = 'video,audio,img,a[href]';
+    const xPage = /(^|\.)(?:x|twitter)\.com$/i.test(location.hostname);
     const nodeIds = new WeakMap();
     function nodeId(node) {
         if (!nodeIds.has(node)) nodeIds.set(node,++nextId);
@@ -213,6 +214,20 @@
         return {url,kind:'other',type,
             name,downloadName:downloadName || undefined,attachment:!media};
     }
+    function xPostName(node) {
+        if (!xPage) return;
+        // A quoted post can sit inside another post. Never take a timestamp
+        // from another card or assume that the address bar identifies this GIF.
+        const scope = 'article,[data-testid="tweet"],[role="link"]';
+        const post = node.closest(scope);
+        if (!post) return;
+        for (const time of post.querySelectorAll('a[href*="/status/"] time')) {
+            const link = time.closest('a');
+            if (link.parentElement.closest(scope) !== post || link.origin !== location.origin) continue;
+            const match = /^\/(\w{1,15})\/status\/([1-9]\d{0,19})\/?$/.exec(link.pathname);
+            if (match && match[1] !== 'i') return '@'+match[1]+'_'+match[2];
+        }
+    }
     function describe(node,linkFile = node.localName === 'a' ? attachmentLink(node) : undefined) {
         const tag = node.localName;
         if (tag === 'a' && !linkFile) return;
@@ -268,9 +283,12 @@
         const currentSlot = tag === "video" && node.matches(".dplayer-video") &&
             node.parentElement?.querySelector(":scope > video.dplayer-video-current");
         const stream = tag === "video" && (!current || current.startsWith("blob:") || !!node.srcObject);
+        const xGif = tag === 'video' && !node.mediaKeys && !node.srcObject &&
+            (stream ? SnagFormat.xGifId(node.poster,true) : SnagFormat.xGifId(current));
         const biliMain = tag === "video" && mainPlayer(node);
         return {
             id: nodeIds.get(node), kind, sources, current, linkFile, attachment:linkFile?.attachment,
+            ...(xGif && {xGif,xPost:xPostName(node)}),
             biliMain,
             page: tag === "video" ? videoPage() : undefined,
             player: (tag === "video" || tag === "audio") || undefined,
@@ -618,7 +636,8 @@
                 if (publishPending || backgroundImages.update()) publish();
             },180);
         }
-        const watchedNodes = 'video,audio,img,source,base,title,figcaption,.ytp-settings-menu,meta[name="referrer" i]';
+        const watchedNodes = 'video,audio,img,source,base,title,figcaption,.ytp-settings-menu,meta[name="referrer" i]' +
+            (xPage ? ',a[href*="/status/"] time' : '');
         function relevantAnchor(node) {
             return node?.localName === 'a' && (nodes.get(nodeIds.get(node)) === node || !!attachmentLink(node));
         }
@@ -704,7 +723,7 @@
                         if (attr!=='id') continue;
                     }
                     changed ||= change.target.matches(watchedNodes) || change.target.localName === "meta" || relevantAnchor(change.target) ||
-                        (change.target.localName==='a' && change.target.querySelector('img,video')) ||
+                        (change.target.localName==='a' && change.target.querySelector(xPage ? 'img,video,time' : 'img,video')) ||
                         ((attr==='data-video-id' || attr==='id' && /player/i.test((change.oldValue || '')+' '+change.target.id)) &&
                             (change.target.querySelector('video') || [...shadowRoots.keys()].some(root=>change.target.contains(root.host))));
                     continue;

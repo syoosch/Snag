@@ -153,16 +153,27 @@ test('双模式保存位置、授权、临时覆盖与同名写入',async t => {
     await settings.eval('SnagFolders.configure(beforeRetryFolder)');
     assert.equal(reads(),beforeGrant);
     const fallbackJob = await failLocalSave(), beforeFallback = reads();
-    await other.eval('window.folderAnswer="denied"'); await gesture(other,fallbackJob.selector);
-    await check(other,'$id("folder-fallback").open'); await gesture(other,'#folder-fallback button[value="cancel"]');
-    assert.equal(await other.eval('mediaJobs.find(j=>j.id==="'+fallbackJob.id+'").state'),'failed');
+    await other.eval('window.folderAnswer="denied"');
+    for (const cancel of ['button','Escape']) {
+        await gesture(other,fallbackJob.selector);
+        await check(other,'$id("folder-fallback").open');
+        if (cancel === 'button') await gesture(other,'#folder-fallback button[value="cancel"]');
+        else for (const type of ['rawKeyDown','keyUp'])
+            await other.send('Input.dispatchKeyEvent',{type,key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
+        // Retrying must work on the next click, without waiting for a history refresh.
+        const state = await call(other,(id,selector)=>[
+            mediaJobs.find(j=>j.id===id).state, $id('folder-fallback').open,
+            document.querySelector(selector).hasAttribute('aria-busy')
+        ],fallbackJob.id,fallbackJob.selector);
+        assert.deepEqual(state,['failed',false,false],cancel+' leaves the failed job ready to retry');
+    }
     await gesture(other,fallbackJob.selector); await check(other,'$id("folder-fallback").open');
     await gesture(other,'#folder-fallback button[value="browser"]');
     await check(other,'mediaJobs.find(j=>j.id==="'+fallbackJob.id+'")?.state==="done"');
     const fallbackId = await other.eval('mediaJobs.find(j=>j.id==="'+fallbackJob.id+'").fileId');
     const fallbackFile = await b.sw.eval('chrome.downloads.search({id:'+fallbackId+'}).then(items=>items[0].filename)');
     assert.equal(path.dirname(fallbackFile),b.downloads); assert.deepEqual(fs.readFileSync(fallbackFile),fixture('video.mp4'));
-    assert.equal(reads(),beforeFallback); assert.deepEqual(await other.eval('grantLog'),Array.from({length:3},()=>['Local target',true]));
+    assert.equal(reads(),beforeFallback); assert.deepEqual(await other.eval('grantLog'),Array.from({length:4},()=>['Local target',true]));
     assert.deepEqual(await opfsFiles(p,'Local target'),savedAfter);
     await h.eval('FileSystemDirectoryHandle.prototype.getFileHandle=nativeFile;localStorage.removeItem("testExpiredWrite")');
     await other.close(); await unrelated.close();

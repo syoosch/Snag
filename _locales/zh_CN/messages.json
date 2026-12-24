@@ -531,6 +531,27 @@
       }
     }
   },
+  "mediaDownloadGif": {
+    "message": "下载 GIF"
+  },
+  "mediaOriginalMp4": {
+    "message": "保存原 MP4"
+  },
+  "mediaClipMp4": {
+    "message": "截取 MP4 片段"
+  },
+  "mediaConvertingGif": {
+    "message": "正在转换为 GIF"
+  },
+  "mediaMp4Size": {
+    "message": "原 MP4 大小"
+  },
+  "mediaXGif": {
+    "message": "X 动图"
+  },
+  "mediaGifFailed": {
+    "message": "GIF 转换失败。可在下载菜单中选择「保存原 MP4」。"
+  },
   "mediaDownloadVideo": {
     "message": "下载视频"
   },

@@ -104,6 +104,8 @@ function title(group, record, fileName = record.name) {
     if (group.kind === 'image' && group.tracks?.length) return imageName(group,group.tracks[0]);
     if (group.point?.ad) return i18n.sideAdvertisement;
     if (group.info?.title) return group.info.title;
+    const gif = group.kind === 'video' && SnagFormat.xGifId(record.url);
+    if (gif) return (group.point?.xPost || 'X_GIF')+'_'+gif;
     if (group.point?.title) return group.point.title;
     if (group.biliId) return i18n(types[group.kind]) + " · " + group.biliId;
     const pageTitle = record.title?.trim();
@@ -915,12 +917,13 @@ function updateRow(row, group) {
         selector.title = selector.selectedOptions[0]?.textContent || "";
         selector.setAttribute("aria-label",i18n.sideVersion);
     }
-    showFileMetadata(row,track,quality,duration,split,paired);
+    const {gif} = showFileMetadata(row,track,quality,duration,split,paired);
     const button = node.querySelector(".download");
     const jobs = cardJobs(track,group);
     const video = group.kind === "video" && !group.rawSegment;
     let downloadLabel = i18n.download;
-    if (video) downloadLabel = quality ? i18n("sideDownloadAt",quality) : i18n.mediaDownloadVideo;
+    if (gif) downloadLabel = i18n.mediaDownloadGif;
+    else if (video) downloadLabel = quality ? i18n("sideDownloadAt",quality) : i18n.mediaDownloadVideo;
     if (split && !paired) downloadLabel = i18n.mediaFindAudio;
     if (group.rawSegment) downloadLabel = i18n.sideSaveSegment;
     button.title = button.textContent = downloadLabel;
@@ -930,8 +933,14 @@ function updateRow(row, group) {
     button.disabled = changing || !!outcome?.pending || jobs.some(job => !job.clip && (!separateJob(job) || job.mode === 'mkv') && activeJob(job));
     const canClip = ClipPanel.available(group,track);
     if (!canClip && group.kind==='audio') ClipPanel.inspect(row);
-    modes.querySelector('.open-clip').hidden = !canClip;
-    for (const entry of modes.querySelectorAll('[data-mode]')) entry.hidden = !video;
+    const clip = modes.querySelector('.open-clip');
+    clip.hidden = !canClip;
+    clip.textContent = gif ? i18n.mediaClipMp4 : i18n.mediaClipMenu;
+    modes.querySelector('[data-mode="audio"]').hidden = !video || gif;
+    const picture = modes.querySelector('[data-mode="video"],[data-mode="full"]');
+    picture.hidden = !video;
+    picture.dataset.mode = gif ? 'full' : 'video';
+    picture.textContent = gif ? i18n.mediaOriginalMp4 : i18n.mediaVideoOnly;
     BiliTracks.update(row,changing);
     modes.hidden = (!video && !canClip) || changing;
     node.querySelector(".toggle-details").disabled = changing;
@@ -1163,6 +1172,7 @@ function downloadData(track,group) {
         return data;
     }
     const suffix = data.parsing || SnagFormat.extension(data);
+    if (G.TitleName && group?.kind === 'video' && SnagFormat.xGifId(data.url)) data._title = title(group,data);
     let name = (data.name || data.title || "media").replace(/[/\\]/g,"_");
     if (!/\.[a-z\d]{1,8}$/i.test(name) && /^[a-z\d]{1,8}$/i.test(suffix || "")) name += "." + suffix;
     data.downFileName = filterFileName(G.TitleName ? templates(G.downFileName,data) || name : name);

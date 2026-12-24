@@ -965,7 +965,13 @@ async function processJob(job) {
     }
 }
 function validateRequest(req) {
-    if (!['full','audio','video','ass','mkv','srt'].includes(req?.mode) || !Array.isArray(req.files) || req.files.length > 2) throw new Error('mediaBadFile');
+    if (!['full','audio','video','ass','mkv','srt','gif'].includes(req?.mode) || !Array.isArray(req.files) || req.files.length > 2) throw new Error('mediaBadFile');
+    if (req.mode === 'gif') {
+        const [file] = req.files;
+        if (req.files.length !== 1 || file?.kind !== 'video' || !SnagFormat.xGifId(file.url) || file.playlist ||
+            file.local || file.recording || file.parts || file.backups?.length || req.clip || req.youtube || req.imageBatch)
+            throw new Error('mediaBadFile');
+    }
     if (['mkv','ass','srt'].includes(req.mode)) {
         const cid = req.danmaku?.cid || req.subtitles?.cid;
         if (!/^[1-9]\d{0,18}$/.test(cid) || (req.clip != null && req.mode !== 'mkv') || req.youtube || req.imageBatch ||

@@ -46,6 +46,7 @@ python tools/package.py
 | 公共界面、选集操作和独立工具布局 | `node tests/interface.js`、`node tests/selection-ui.js` |
 | 安装、设置、升级 | `node tests/welcome.js`、`node tests/controls-settings.js`、`node tests/upgrade.js` |
 | 资源列表、网页定位、画质和编码选择 | `node tests/sidebar.js`、`node tests/sidebar-quality.js`、`node tests/selection-ui.js` |
+| X 动图 | `node tests/x-gif.js` 核对动图与普通视频的区分、同帖命名、单张和批量下载、GIF 帧和循环、原 MP4 的字节与临时文件清理。 |
 | 图片画廊、网页背景与封面、原图回退和按页保存 | `node tests/images-gallery.js`、`node tests/images-responsive.js`、`node tests/images-originals.js`。本地样本验证响应式像素、视口外筛选、动态背景与批量授权，回环服务器核实来源标头和保存字节。 |
 | 连续看大图、跨筛选勾选和图片编号 | `node tests/image-viewer.js`、`node tests/image-batch-numbering.js`。验证键盘翻页和焦点、筛选后的实际保存内容及失败重试的编号。 |
 | 图片标题和保存名 | `node tests/image-names.js`。核对响应头和网址、说明文字回退、高清原图、命名模板，以及浏览器目录和自选目录中实际保存的文件。 |

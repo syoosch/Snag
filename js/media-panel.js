@@ -28,7 +28,9 @@ chrome.runtime.onMessage.addListener(msg => {
     if (msg.mediaTarget === 'sidebar') receiveMediaSnapshot(msg);
 });
 function mediaFile(track,group,page) {
-    const record = group.kind === 'image' ? track.record : downloadData(track);
+    // Templates can prompt for input. Build the request here and evaluate
+    // the filename once, when starting the job.
+    const record = track.record;
     const headers = {...record.requestHeaders};
     const point = group.point, frame = frames.get(record.frameId ?? point?.frameId);
     let pageReferrerPolicy;
@@ -60,9 +62,17 @@ async function folderChoice(handle) {
     const dialog = document.getElementById('folder-fallback');
     if (dialog.open) return;
     dialog.returnValue = 'cancel';
-    const answer = new Promise(resolve => dialog.addEventListener('close',() => resolve(dialog.returnValue),{once:true}));
     dialog.showModal();
-    return answer;
+    // The native close event can arrive after the next click. Finish the
+    // choice as soon as the form or Escape dismisses this dialog.
+    return new Promise(resolve => {
+        const observer = new MutationObserver(() => {
+            if (dialog.open) return;
+            observer.disconnect();
+            resolve(dialog.returnValue);
+        });
+        observer.observe(dialog,{attributes:true,attributeFilter:['open']});
+    });
 }
 async function withDestination(batch,override,run,config) {
     config ||= await SnagFolders.settings();
@@ -121,7 +131,7 @@ async function retryImageBatch(id,keys) {
     const ticket = await mediaCommand('imageBatchFolder',{id,keys});
     if (ticket) {
         const answer = await folderChoice(await SnagFolders.takeTicket(ticket));
-        if (!['browser','local'].includes(answer)) return 0;
+        if (!['browser','local'].includes(answer)) return false;
         return mediaCommand('imageBatchRetry',{id,keys,browserFallback:answer === 'browser'});
     }
     return mediaCommand('imageBatchRetry',{id,keys});
@@ -204,13 +214,14 @@ async function startMedia(group,mode = 'full',retryJob,destination,replacesFileI
             files[i].initRange = t.initRange;
         }
     }
-    const data = downloadData(track);
+    const data = downloadData(track,group);
     const name = G.TitleName && data.downFileName || title(group,track.record,data.downFileName);
     await submit({tabId:id,windowId,key:track.key,title:name,mode,files,saveAs:destination.saveAs,destination,imageBatch:destination.imageBatch});
 }
 function activeJob(job) { return ['queued','downloading','processing','saving'].includes(job.state); }
 function mainDownloadMode(group,track) {
     if (BiliTracks.selection(group)) return 'mkv';
+    if (group.kind === 'video' && !group.rawSegment && !track.separate && SnagFormat.xGifId(track.record.url)) return 'gif';
     return group.kind === 'audio' && (group.biliId || track.separate) ? 'audio' : 'full';
 }
 function progressLabel(job,compact = false) {
@@ -223,6 +234,7 @@ function transferLabel(job,compact) {
     if (job.state === 'queued') return i18n.mediaQueued;
     if (job.danmakuProgress) return [i18n.mediaDanmakuReading,job.danmakuProgress === '0' ? '' : job.danmakuProgress].join(' ').trim();
     if (job.state === 'processing' && job.mode === 'mkv') return i18n.mediaDanmakuMerging;
+    if (job.state === 'processing' && job.mode === 'gif') return i18n.mediaConvertingGif;
     if (job.state === 'processing' && job.clip) return i18n.mediaClipProcessing;
     if (job.state === 'processing') return job.mode === 'full' ? i18n.mediaMerging : i18n.mediaExtracting;
     if (job.state === 'saving') return i18n.mediaSaving;
@@ -246,6 +258,7 @@ async function retryFolderJob(id) {
     if (!ticket) return;
     const choice = await folderChoice(await SnagFolders.takeTicket(ticket));
     if (choice === 'local' || choice === 'browser') return mediaCommand('retry',{id,browserFallback:choice === 'browser'});
+    return false;
 }
 function jobButton(box,label,icon) {
     let button;
@@ -332,12 +345,17 @@ function attachDownloadModes(row) {
     toggle.title = i18n.mediaChoose;
     toggle.setAttribute('aria-label',i18n.mediaChoose);
     for (const entry of menu.querySelectorAll('[data-mode]')) {
-        const mode = entry.dataset.mode;
-        entry.textContent = mode === 'audio' ? i18n.mediaAudioOnly : i18n.mediaVideoOnly;
-        entry.onclick = () => { menu.open = false; startMedia(row.group,mode).catch(error => say(error.message)); };
+        if (entry.dataset.mode === 'audio') entry.textContent = i18n.mediaAudioOnly;
+        entry.onclick = () => { menu.open = false; startMedia(row.group,entry.dataset.mode).catch(error => say(error.message)); };
     }
     menu.querySelector('.open-clip').onclick = () => { menu.open = false; ClipPanel.open(row); };
-    menu.addEventListener('toggle',() => { if (menu.open) ClipPanel.inspect(row); });
+    menu.addEventListener('toggle',() => {
+        if (!menu.open) return;
+        const button = toggle.getBoundingClientRect();
+        const height = menu.querySelector('.menu').offsetHeight;
+        menu.classList.toggle('open-above',button.bottom + height > innerHeight && button.top >= height);
+        ClipPanel.inspect(row);
+    });
     menu.addEventListener('keydown',e => {
         if (e.key === 'Escape') { menu.open = false; toggle.focus(); }
     });

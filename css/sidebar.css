@@ -176,6 +176,7 @@ main {display:grid;gap:10px;padding:10px 12px;max-width:720px;margin:auto}
 .download-modes summary::-webkit-details-marker {display:none}
 .download-modes summary:hover {background:var(--accent-hover)}
 .download-modes .menu {left:0;right:auto;min-width:max-content}
+.download-modes.open-above .menu {top:auto;bottom:100%}
 .card-footer .action-row:has(.track-options) {min-width:0}
 .track-options {display:flex;align-items:center;justify-content:center;position:relative;gap:5px;flex:none;padding:4px 8px}
 .track-options[data-active] {background:var(--tint);color:var(--accent);border-color:currentColor}

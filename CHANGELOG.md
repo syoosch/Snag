@@ -1,5 +1,17 @@
 # 更新说明
 
+## Snag 1.3.1
+
+桌面版 Edge 和 Chrome 共用 [snag-1.3.1.zip](https://github.com/syoosch/Snag/releases/download/v1.3.1/snag-1.3.1.zip)。[发布页](https://github.com/syoosch/Snag/releases/tag/v1.3.1) · [与 1.3.0 对比](https://github.com/syoosch/Snag/compare/v1.3.0...v1.3.1)
+
+- 在「视频」中识别 X 以 MP4 提供的动图。单张下载和多选下载默认在本机转为循环 GIF，点主按钮旁的 **▾** 可保存原 MP4。[保存 X 动图](docs/usage.md#保存-x-动图)
+- 动图文件名优先使用账号、帖子编号和媒体编号，避免多张动图都叫「嵌入式视频」。
+- 转换前卡片显示原 MP4 的大小，保存 GIF 后显示成品大小。
+- 窗口下方空间不足时，下载菜单向上展开。
+- 取消保存位置提示后，可以立即在下载面板再次点 **重试**。
+
+本版沿用 1.3.0 的扩展权限和随包第三方库。[依赖与联网说明](lib/third-party-libraries.md)
+
 ## Snag 1.3.0
 
 本次正式版汇总了 1.2.1 至 1.2.3 的改动。桌面版 Edge 和 Chrome 共用 [snag-1.3.0.zip](https://github.com/syoosch/Snag/releases/download/v1.3.0/snag-1.3.0.zip)。[发布页](https://github.com/syoosch/Snag/releases/tag/v1.3.0) · [与 1.2.0 对比](https://github.com/syoosch/Snag/compare/v1.2.0...v1.3.0)

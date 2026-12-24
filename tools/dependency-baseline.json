@@ -52,6 +52,10 @@
     "js/media-bridge.js": [
       "www.youtube.com"
     ],
+    "js/media-formats.js": [
+      "pbs.twimg.com",
+      "video.twimg.com"
+    ],
     "js/sidebar.js": [
       "api.bilibili.com"
     ],

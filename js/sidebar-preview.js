@@ -173,6 +173,7 @@ function nativePreview(host, point, track, matchedFrame, segmented) {
     player.controls = true;
     player.playsInline = true;
     const audio = track.kind === "audio";
+    if (!audio && SnagFormat.xGifId(record.url)) player.loop = true;
     player.preload = audio ? "metadata" : "auto";
     if (player.localName === "video" && point?.poster) player.poster = point.poster;
     host.replaceChildren(player,status);

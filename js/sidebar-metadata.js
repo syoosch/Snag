@@ -97,7 +97,11 @@ function cardMetadata(group,track,duration) {
     const amount = downloadSize(group,track,duration);
     let size = amount.text, sizeLabel = amount.pictureOnly ? i18n.sidePictureSize : i18n.sideCardSize, formatLabel = i18n.sideCardFormat;
     let codec = track.codec || SnagFormat.codec(record.codecs || record.type,group.kind), codecLabel = i18n.sideCodec;
-    if (mode === 'mkv') {
+    if (mode === 'gif') {
+        format = 'GIF';
+        formatLabel = i18n.sideExpectedFormat;
+        sizeLabel = i18n.mediaMp4Size;
+    } else if (mode === 'mkv') {
         format = 'MKV';
         formatLabel = i18n.sideExpectedFormat;
     } else if (track.segments) {
@@ -116,14 +120,16 @@ function cardMetadata(group,track,duration) {
         if (saved.codec) { codec = saved.codec; codecLabel = i18n.sideCodec; }
     }
     const kind = group.kind === "other" ? (/^(pdf|docx?|xlsx?|pptx?|od[tpfs]|epub|rtf|txt|csv)$/.test(ext) ? i18n.sideDocument : i18n.sideGenericFile) : i18n(types[group.kind]);
-    return {format:format || "—",formatLabel,size:size || "—",sizeBeforeSave,sizeLabel,codec:codec || "—",codecLabel,kind,media};
+    return {format:format || "—",formatLabel,size:size || "—",sizeBeforeSave,sizeLabel,codec:codec || "—",codecLabel,
+        kind:mode === 'gif' ? i18n.mediaXGif : kind,media,gif:mode === 'gif'};
 }
 
 function showFileMetadata(row,track,quality,duration,split,paired) {
     const {group,node} = row, point = group.point;
     const data = cardMetadata(group,track,duration);
     const dimensions = track.image?.width && track.image.height && track.image.width + " × " + track.image.height;
-    const context = [data.kind,data.media && duration > 0 && secToTime(duration),dimensions];
+    const clock = data.media && duration > 0 && (data.gif ? MediaClip.clock(Math.round(duration*100)/100) : secToTime(duration));
+    const context = [data.kind,clock,dimensions];
     node.querySelector(".resource-context").textContent = context.filter(Boolean).join(" · ");
     if (row.imageSummary && filter==="image") {
         const facts=SidebarImages.facts(track);
@@ -137,7 +143,7 @@ function showFileMetadata(row,track,quality,duration,split,paired) {
         }
     }
     if (track.image && data.formatLabel!==i18n.sideSavedFormat) { data.format=track.image.format || '—'; data.size=track.image.size ? bytes(track.image.size) : '—'; }
-    node.querySelector(".codec-field").hidden = !data.media;
+    node.querySelector(".codec-field").hidden = !data.media || data.gif;
     const options = node.querySelector(".encoding-options"), fixed = node.querySelector(".codec-value");
     const size = node.querySelector(".file-size");
     size.dataset.beforeSave = data.sizeBeforeSave || "";
@@ -160,4 +166,5 @@ function showFileMetadata(row,track,quality,duration,split,paired) {
     note.textContent = group.rawSegment ? i18n.sideSegment : split && !paired ? i18n.noAudio : "";
     note.hidden = !note.textContent;
     node.querySelector(".variant-controls").hidden = node.querySelector(".tier-field").hidden && version.hidden && note.hidden;
+    return data;
 }

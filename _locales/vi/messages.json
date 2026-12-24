@@ -394,6 +394,27 @@
       }
     }
   },
+  "mediaDownloadGif": {
+    "message": "Tải GIF"
+  },
+  "mediaOriginalMp4": {
+    "message": "Lưu MP4 gốc"
+  },
+  "mediaClipMp4": {
+    "message": "Cắt MP4"
+  },
+  "mediaConvertingGif": {
+    "message": "Đang chuyển sang GIF"
+  },
+  "mediaMp4Size": {
+    "message": "Cỡ tệp MP4 gốc"
+  },
+  "mediaXGif": {
+    "message": "GIF trên X"
+  },
+  "mediaGifFailed": {
+    "message": "Không thể chuyển sang GIF. Bạn có thể lưu MP4 gốc từ trình đơn tải xuống."
+  },
   "mediaDownloadVideo": {
     "message": "Download video"
   },
